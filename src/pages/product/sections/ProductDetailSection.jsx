@@ -16,13 +16,14 @@ import EnquiryModal from '../../../components/layout/generic/Enquiy';
 import { useCart } from '../../../feature/cartSlice';
 import {
   resolveImagePath,
-  productsData,
-  categoriesData,
   getItemSlug,
   matchBySlugOrId,
   shareContent,
-  formatPrice
+  formatPrice,
+  findCategory
 } from '../../../utils';
+import { useProducts } from '../../../feature/productSlice';
+import { useProductCategories } from '../../../feature/productCategorySlice';
 
 const isMagnifyEnabled = import.meta.env.VITE_MAGNIFY === 'true' || import.meta.env.VITE_MAGNIFY === true;
 const isPrice = String(import.meta.env.VITE_PRICE).toLowerCase() === 'true';
@@ -47,7 +48,19 @@ const accordionItems = [
     }
 ];
 
-const ProductDetailContent = ({ currentProduct, category }) => {
+const ProductDetailContent = ({ currentProduct, category: propCategory, products: propProducts, categories: propCategories }) => {
+    const { products: hookProducts } = useProducts();
+    const { categories: hookCategories, allCategories } = useProductCategories();
+
+    const productsList = React.useMemo(() => {
+        const list = propProducts || hookProducts || [];
+        return (Array.isArray(list) ? list : []).filter((p) => p && !p.isDeleted);
+    }, [propProducts, hookProducts]);
+
+    const categoriesList = React.useMemo(() => {
+        const list = propCategories || (allCategories?.length ? allCategories : hookCategories) || [];
+        return (Array.isArray(list) ? list : []).filter((c) => c && c.isActive !== false && !c.isDeleted);
+    }, [propCategories, allCategories, hookCategories]);
     const { id } = useParams();
     const location = useLocation();
     const navigate = useNavigate();
@@ -63,21 +76,21 @@ const ProductDetailContent = ({ currentProduct, category }) => {
     const handleCloseEnquiry = React.useCallback(() => setIsEnquiryOpen(false), []);
     const handleEnquiryQuantityChange = React.useCallback((_, val) => setQuantity(Math.max(1, Number(val) || 1)), []);
 
-    const product = React.useMemo(() => {
-        let baseProduct = currentProduct || location.state?.product;
-        if (baseProduct && baseProduct.id) {
-            const fresh = (productsData || []).find((x) => String(x.id) === String(baseProduct.id));
-            if (fresh) {
-                return { ...fresh, ...baseProduct, specifications: fresh.specifications || baseProduct.specifications };
-            }
-            return baseProduct;
-        }
-        if (id) {
-            const found = (productsData || []).find((x) => matchBySlugOrId(x, id));
-            if (found) return found;
-        }
-        return (productsData || []).find((p) => !p.isBanner) || productsData?.[0];
-    }, [currentProduct, id, location.state]);
+    const product = React.useMemo(() => {
+        let baseProduct = currentProduct || location.state?.product;
+        if (baseProduct && (baseProduct.id || baseProduct._id)) {
+            const fresh = productsList.find((x) => String(x.id || x._id) === String(baseProduct.id || baseProduct._id));
+            if (fresh) {
+                return { ...fresh, ...baseProduct, specifications: fresh.specifications || baseProduct.specifications };
+            }
+            return baseProduct;
+        }
+        if (id) {
+            const found = productsList.find((x) => matchBySlugOrId(x, id));
+            if (found) return found;
+        }
+        return productsList.find((p) => !p.isBanner) || productsList[0] || null;
+    }, [currentProduct, id, location.state, productsList]);
 
     const productSlug = React.useMemo(() => getItemSlug(product), [product]);
 
@@ -88,14 +101,17 @@ const ProductDetailContent = ({ currentProduct, category }) => {
         }
     }, [id, productSlug, navigate, location.state]);
 
-    const activeCategory = React.useMemo(() => {
-        if (category) return category;
-        if (!product) return null;
-        if (product.categoryId) {
-            return (categoriesData || []).find((c) => c.id === product.categoryId) || null;
-        }
-        return (categoriesData || []).find((c) => c.name.toLowerCase() === product.category?.toLowerCase()) || null;
-    }, [category, product]);
+    const activeCategory = React.useMemo(() => {
+        if (propCategory) return propCategory;
+        if (!product) return null;
+        return categoriesList.find((c) => {
+            const cId = String(c.id || c._id || '').toLowerCase();
+            const cName = String(c.name || c.categoryName || '').toLowerCase();
+            const pCatId = String(product.categoryId || '').toLowerCase();
+            const pCat = String(product.category || '').toLowerCase();
+            return (cId && (cId === pCatId || cId === pCat)) || (cName && (cName === pCat || cName === pCatId));
+        }) || findCategory(categoriesList, product);
+    }, [propCategory, product, categoriesList]);
 
     const isPvcStripCurtains = React.useMemo(() => {
         const slug = activeCategory?.slug || '';
@@ -138,11 +154,11 @@ const ProductDetailContent = ({ currentProduct, category }) => {
         });
     };
 
-    const trendingProducts = React.useMemo(() => {
-        return (productsData || [])
-            .filter((p) => !p.isBanner && p.id !== product?.id)
-            .slice(0, 3);
-    }, [product?.id]);
+    const trendingProducts = React.useMemo(() => {
+        return productsList
+            .filter((p) => !p.isBanner && p.id !== product?.id && p._id !== product?._id)
+            .slice(0, 3);
+    }, [productsList, product]);
 
     const enquiryItems = React.useMemo(() => {
         if (!product) return [];

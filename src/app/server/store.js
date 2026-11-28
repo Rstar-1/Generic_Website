@@ -1,5 +1,6 @@
 import { configureStore } from "@reduxjs/toolkit";
-import cartReducer from "../../feature/cartSlice";
+import { apiSlice } from "../../api/apiSlice";
+import { featureReducers } from "../../feature";
 
 // Safe persistence loader
 export const loadState = () => {
@@ -27,8 +28,13 @@ export const saveState = (state) => {
 
 export const createStore = (preloadedState) => configureStore({
   reducer: {
-    cart: cartReducer,
+    ...featureReducers,
+    [apiSlice.reducerPath]: apiSlice.reducer,
   },
+  middleware: (getDefaultMiddleware) =>
+    getDefaultMiddleware({
+      serializableCheck: false,
+    }).concat(apiSlice.middleware),
   preloadedState: preloadedState !== undefined ? preloadedState : loadState(),
   devTools: import.meta.env?.DEV,
 });

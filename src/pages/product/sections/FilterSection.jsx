@@ -5,12 +5,9 @@ import Button from '../../../components/common/Button';
 import Fields from '../../../components/forms/Fields';
 import Modal from '../../../components/common/Modal';
 import Pagination from '../../../components/common/Pagination';
-
 import ProductCard from '../../../components/layout/sections/CardLayout';
 
 import {
-  products,
-  categories,
   filterData,
   getStickyTop,
   findCategory,
@@ -23,65 +20,6 @@ const isPriceFilterEnabled = isPrice && Boolean(filterData?.price);
 const SORT_OPTIONS = (filterData?.sortOptions || []).filter(
     (opt) => isPriceFilterEnabled || !opt.value?.includes('price')
 );
-
-const realProducts = (products || []).filter((p) => !p.isBanner);
-const categoryMap = new Map((categories || []).map((c) => [String(c.id), c]));
-
-const maxPriceLimit = (() => {
-    if (!isPriceFilterEnabled) return 300;
-    const defaultMax = filterData.price?.max || 300;
-    const prices = realProducts.map((p) => p.price).filter((p) => typeof p === 'number');
-    const maxVal = prices.length ? Math.max(...prices, defaultMax) : defaultMax;
-    return Math.ceil(maxVal / 50) * 50;
-})();
-
-const categoryOptions = (categories || []).map((cat) => {
-    const count = realProducts.filter(
-        (p) => String(p.categoryId) === String(cat.id) || p.category === cat.name || p.category === cat.title
-    ).length;
-    return {
-        label: `${cat.name || cat.title}${count ? ` (${count})` : ''}`,
-        value: String(cat.id)
-    };
-});
-
-const brandOptions = (() => {
-    const counts = {};
-    realProducts.forEach((p) => {
-        const b = p.brand || p.vendor || 'Others';
-        counts[b] = (counts[b] || 0) + 1;
-    });
-    return (filterData.brands?.options || []).map((b) => ({
-        label: `${b.label || b.value} (${counts[b.value] || 0})`,
-        value: b.value
-    }));
-})();
-
-const availabilityOptions = (() => {
-    const inStock = realProducts.filter((p) => p.inStock).length;
-    return (filterData.availability?.options || []).map((opt) => ({
-        label: `${opt.label} (${opt.value === 'in-stock' ? inStock : realProducts.length - inStock})`,
-        value: opt.value
-    }));
-})();
-
-const colorFilters = (() => {
-    const counts = {};
-    realProducts.forEach((p) => {
-        if (Array.isArray(p.colors)) {
-            p.colors.forEach((hex) => {
-                if (hex) {
-                    const key = hex.toLowerCase().trim();
-                    counts[key] = (counts[key] || 0) + 1;
-                }
-            });
-        }
-    });
-    return (filterData.colors?.options || []).map((c) => ({
-        ...c,
-        count: counts[c.color.toLowerCase()] || 0
-    }));
-})();
 
 const FilterTopBar = React.memo(({
     isFilterVisible,
@@ -135,8 +73,10 @@ FilterTopBar.displayName = 'FilterTopBar';
 
 const FilterSidebarContent = React.memo(({
     priceMax,
+    maxLimit,
     onPriceChange,
     checkboxSections,
+    colorFilters,
     selectedColors,
     onToggleColor
 }) => (
@@ -147,7 +87,7 @@ const FilterSidebarContent = React.memo(({
                 <Fields
                     type="slider"
                     min={filterData.price?.min || 0}
-                    max={maxPriceLimit}
+                    max={maxLimit || 300}
                     step={filterData.price?.step || 10}
                     value={priceMax}
                     onChange={onPriceChange}
@@ -162,46 +102,48 @@ const FilterSidebarContent = React.memo(({
             </div>
         ))}
 
-        <div className="py-20">
-            <h4 className="headmini-text font-500 text-dark mb-12">{filterData.colors?.title || 'Color'}</h4>
-            <div className="flex flex-column gap-10">
-                {colorFilters.map((c) => {
-                    const isSelected = selectedColors.includes(c.color.toLowerCase());
-                    return (
-                        <div
-                            key={c.color}
-                            onClick={() => onToggleColor(c.color.toLowerCase())}
-                            className="flex items-center justify-between cursor-pointer"
-                        >
-                            <div className="flex items-center gap-8">
-                                <span
-                                    style={{
-                                        width: '16px',
-                                        height: '16px',
-                                        borderRadius: '10px',
-                                        backgroundColor: c.color,
-                                        outline: isSelected ? '1px solid var(--danger)' : '1px solid var(--white)',
-                                        outlineOffset: '2px'
-                                    }}
-                                />
-                                <p className={`small-text font-400 ${isSelected ? 'text-danger' : 'text-gray'}`}>{c.name}</p>
+        {colorFilters && colorFilters.length > 0 && (
+            <div className="py-20">
+                <h4 className="headmini-text font-500 text-dark mb-12">{filterData.colors?.title || 'Color'}</h4>
+                <div className="flex flex-column gap-10">
+                    {colorFilters.map((c) => {
+                        const isSelected = selectedColors.includes(c.color.toLowerCase());
+                        return (
+                            <div
+                                key={c.color}
+                                onClick={() => onToggleColor(c.color.toLowerCase())}
+                                className="flex items-center justify-between cursor-pointer"
+                            >
+                                <div className="flex items-center gap-8">
+                                    <span
+                                        style={{
+                                            width: '16px',
+                                            height: '16px',
+                                            borderRadius: '10px',
+                                            backgroundColor: c.color,
+                                            outline: isSelected ? '1px solid var(--danger)' : '1px solid var(--white)',
+                                            outlineOffset: '2px'
+                                        }}
+                                    />
+                                    <p className={`small-text font-400 ${isSelected ? 'text-danger' : 'text-gray'}`}>{c.name}</p>
+                                </div>
+                                <p className={`mini-text font-400 ${isSelected ? 'text-danger' : 'text-gray'}`}>{c.count}</p>
                             </div>
-                            <p className={`mini-text font-400 ${isSelected ? 'text-danger' : 'text-gray'}`}>{c.count}</p>
-                        </div>
-                    );
-                })}
+                        );
+                    })}
+                </div>
             </div>
-        </div>
+        )}
     </div>
 ));
 FilterSidebarContent.displayName = 'FilterSidebarContent';
 
 const ProductGrid = React.memo(({ productsList, isFilterVisible, onProductClick }) => (
     <div className={`${isFilterVisible ? 'grid-cols-4' : 'grid-cols-5'} sm-grid-cols-2 gap-12`}>
-        {productsList.map((item, index) => (
+        {productsList.map((item) => (
             <ProductCard
                 version='product1'
-                key={item.id}
+                key={item.id || item._id}
                 item={item}
                 onProductClick={onProductClick}
                 isFluid={true}
@@ -211,10 +153,81 @@ const ProductGrid = React.memo(({ productsList, isFilterVisible, onProductClick 
 ));
 ProductGrid.displayName = 'ProductGrid';
 
-const FilterSection = ({ stickyTop = getStickyTop() }) => {
+const FilterSection = ({
+    stickyTop = getStickyTop(),
+    products: propProducts = [],
+    categories: propCategories = [],
+    loading = false
+}) => {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const location = useLocation();
+
+    const productsList = React.useMemo(() => (propProducts || []).filter((p) => p && !p.isDeleted), [propProducts]);
+    const categoriesList = React.useMemo(() => (propCategories || []).filter((c) => c && c.isActive !== false && !c.isDeleted), [propCategories]);
+
+    const realProducts = React.useMemo(() => productsList.filter((p) => !p.isBanner), [productsList]);
+    const categoryMap = React.useMemo(() => new Map(categoriesList.map((c) => [String(c.id || c._id), c])), [categoriesList]);
+
+    const maxPriceLimit = React.useMemo(() => {
+        if (!isPriceFilterEnabled) return 300;
+        const defaultMax = filterData.price?.max || 300;
+        const prices = realProducts.map((p) => p.price).filter((p) => typeof p === 'number');
+        const maxVal = prices.length ? Math.max(...prices, defaultMax) : defaultMax;
+        return Math.ceil(maxVal / 50) * 50;
+    }, [realProducts]);
+
+    const categoryOptions = React.useMemo(() => {
+        return categoriesList.map((cat) => {
+            const catId = String(cat.id || cat._id);
+            const catName = cat.name || cat.title || cat.categoryName;
+            const count = realProducts.filter(
+                (p) => String(p.categoryId) === catId || p.category === catName || p.categoryName === catName
+            ).length;
+            return {
+                label: `${catName}${count ? ` (${count})` : ''}`,
+                value: catId
+            };
+        });
+    }, [categoriesList, realProducts]);
+
+    const brandOptions = React.useMemo(() => {
+        const counts = {};
+        realProducts.forEach((p) => {
+            const b = p.brand || p.vendor || 'Others';
+            counts[b] = (counts[b] || 0) + 1;
+        });
+        return (filterData.brands?.options || []).map((b) => ({
+            label: `${b.label || b.value} (${counts[b.value] || 0})`,
+            value: b.value
+        }));
+    }, [realProducts]);
+
+    const availabilityOptions = React.useMemo(() => {
+        const inStock = realProducts.filter((p) => p.inStock).length;
+        return (filterData.availability?.options || []).map((opt) => ({
+            label: `${opt.label} (${opt.value === 'in-stock' ? inStock : realProducts.length - inStock})`,
+            value: opt.value
+        }));
+    }, [realProducts]);
+
+    const colorFilters = React.useMemo(() => {
+        const counts = {};
+        realProducts.forEach((p) => {
+            if (Array.isArray(p.colors)) {
+                p.colors.forEach((hex) => {
+                    if (hex) {
+                        const key = hex.toLowerCase().trim();
+                        counts[key] = (counts[key] || 0) + 1;
+                    }
+                });
+            }
+        });
+        return (filterData.colors?.options || []).map((c) => ({
+            ...c,
+            count: counts[c.color.toLowerCase()] || 0
+        }));
+    }, [realProducts]);
 
     const [compareEnabled, setCompareEnabled] = React.useState(false);
     const [sortBy, setSortBy] = React.useState('trending');
@@ -229,6 +242,10 @@ const FilterSection = ({ stickyTop = getStickyTop() }) => {
     const ITEMS_PER_PAGE = 12;
 
     React.useEffect(() => {
+        setPriceMax(maxPriceLimit);
+    }, [maxPriceLimit]);
+
+    React.useEffect(() => {
         const catQuery =
             searchParams.get('category') ||
             searchParams.get('categoryId') ||
@@ -237,14 +254,14 @@ const FilterSection = ({ stickyTop = getStickyTop() }) => {
             location.state?.category;
 
         if (catQuery) {
-            const matched = findCategory(categories, catQuery);
-            setSelectedCategories([String(matched ? matched.id : catQuery)]);
-            if (window.innerWidth > 768) setIsFilterVisible(true);
+            const matched = findCategory(categoriesList, catQuery);
+            setSelectedCategories([String(matched ? (matched.id || matched._id) : catQuery)]);
+            if (typeof window !== 'undefined' && window.innerWidth > 768) setIsFilterVisible(true);
         }
-    }, [searchParams, location.state]);
+    }, [searchParams, location.state, categoriesList]);
 
     const handleToggleFilter = React.useCallback(() => {
-        if (window.innerWidth <= 768) setIsMobileFilterOpen(true);
+        if (typeof window !== 'undefined' && window.innerWidth <= 768) setIsMobileFilterOpen(true);
         else setIsFilterVisible((prev) => !prev);
     }, []);
 
@@ -262,14 +279,14 @@ const FilterSection = ({ stickyTop = getStickyTop() }) => {
         setSelectedBrands([]);
         setSelectedColors([]);
         setAvailability([]);
-    }, []);
+    }, [maxPriceLimit]);
 
     const handleProductClick = React.useCallback((item) => {
         navigateToProduct(navigate, item);
     }, [navigate]);
 
     const filteredProducts = React.useMemo(() => {
-        return products
+        return productsList
             .filter((item) => {
                 if (item.isBanner) return true;
                 if (availability.length === 1 && item.inStock !== (availability[0] === 'in-stock')) return false;
@@ -277,10 +294,12 @@ const FilterSection = ({ stickyTop = getStickyTop() }) => {
                 if (selectedCategories.length > 0) {
                     const match = selectedCategories.some((catId) => {
                         const cat = categoryMap.get(catId);
+                        const itemId = String(item.categoryId || '');
+                        const itemCat = String(item.category || item.categoryName || '');
                         return (
-                            String(item.categoryId) === catId ||
-                            item.category === catId ||
-                            (cat && (item.category === cat.name || item.category === cat.title || String(item.categoryId) === String(cat.id)))
+                            itemId === catId ||
+                            itemCat === catId ||
+                            (cat && (itemCat === cat.name || itemCat === cat.title || itemId === String(cat.id || cat._id)))
                         );
                     });
                     if (!match) return false;
@@ -299,7 +318,7 @@ const FilterSection = ({ stickyTop = getStickyTop() }) => {
                 if (isPriceFilterEnabled && sortBy === 'price-high') return (b.price || 0) - (a.price || 0);
                 return 0;
             });
-    }, [availability, selectedCategories, selectedBrands, priceMax, selectedColors, sortBy]);
+    }, [productsList, availability, selectedCategories, categoryMap, selectedBrands, priceMax, selectedColors, sortBy]);
 
     const totalProductCount = React.useMemo(() => filteredProducts.filter((p) => !p.isBanner).length, [filteredProducts]);
 
@@ -323,12 +342,14 @@ const FilterSection = ({ stickyTop = getStickyTop() }) => {
         { title: filterData.availability?.title || 'Availability', options: availabilityOptions, value: availability, onChange: setAvailability },
         { title: filterData.category?.title || 'Category', options: categoryOptions, value: selectedCategories, onChange: setSelectedCategories },
         { title: filterData.brands?.title || 'Brand', options: brandOptions, value: selectedBrands, onChange: setSelectedBrands }
-    ], [availability, selectedCategories, selectedBrands]);
+    ], [availabilityOptions, availability, categoryOptions, selectedCategories, brandOptions, selectedBrands]);
 
     const filterProps = {
         priceMax,
+        maxLimit: maxPriceLimit,
         onPriceChange: handlePriceChange,
         checkboxSections,
+        colorFilters,
         selectedColors,
         onToggleColor: handleToggleColor,
     };
@@ -354,27 +375,41 @@ const FilterSection = ({ stickyTop = getStickyTop() }) => {
                 )}
 
                 <div className={isFilterVisible ? 'w-80 sm-w-full' : 'w-full'}>
-                    <ProductGrid
-                        productsList={paginatedProducts}
-                        isFilterVisible={isFilterVisible}
-                        onProductClick={handleProductClick}
-                    />
-
-                    {filteredProducts.length > ITEMS_PER_PAGE && (
-                        <div className="mt-30 w-full flex justify-center">
-                            <Pagination
-                                page={currentPage}
-                                totalItems={filteredProducts.length}
-                                itemsPerPage={ITEMS_PER_PAGE}
-                                onPageChange={(p) => {
-                                    setCurrentPage(p);
-                                    if (typeof window !== 'undefined') {
-                                        window.scrollTo({ top: 350, behavior: 'smooth' });
-                                    }
-                                }}
-                                itemName="products"
-                            />
+                    {loading && productsList.length === 0 ? (
+                        <div className="py-80 text-center">
+                            <p className="para-text text-gray">Loading products...</p>
                         </div>
+                    ) : filteredProducts.length === 0 ? (
+                        <div className="py-80 text-center bg-forth rounded-10">
+                            <h4 className="title-text font-600 text-dark uppercase">No products found</h4>
+                            <p className="para-text text-gray mt-6">Try adjusting your filters or category selection.</p>
+                            <Button text="Reset Filters" version="v2" bg="primary" color="white" className="rounded-30 mt-16" onClick={handleResetFilters} />
+                        </div>
+                    ) : (
+                        <>
+                            <ProductGrid
+                                productsList={paginatedProducts}
+                                isFilterVisible={isFilterVisible}
+                                onProductClick={handleProductClick}
+                            />
+
+                            {filteredProducts.length > ITEMS_PER_PAGE && (
+                                <div className="mt-30 w-full flex justify-center">
+                                    <Pagination
+                                        page={currentPage}
+                                        totalItems={filteredProducts.length}
+                                        itemsPerPage={ITEMS_PER_PAGE}
+                                        onPageChange={(p) => {
+                                            setCurrentPage(p);
+                                            if (typeof window !== 'undefined') {
+                                                window.scrollTo({ top: 350, behavior: 'smooth' });
+                                            }
+                                        }}
+                                        itemName="products"
+                                    />
+                                </div>
+                            )}
+                        </>
                     )}
                 </div>
             </div>

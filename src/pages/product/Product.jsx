@@ -1,7 +1,6 @@
 import React from 'react';
 
 import Container from '../../components/common/Container';
-
 import Banner from '../../components/layout/generic/Banner';
 import SEO from '../../seo';
 
@@ -11,6 +10,8 @@ import {
   getCmsData,
   cmsMap
 } from '../../utils';
+import { useProducts, getActiveVendorMobile, filterByVendor } from '../../feature/productSlice';
+import { useProductCategories } from '../../feature/productCategorySlice';
 
 import FilterSection from './sections/FilterSection';
 import PatchSection from '../home/sections/PatchSection';
@@ -50,6 +51,25 @@ const BREADCRUMBS = [
 
 const Product = () => {
     const stickyTop = React.useMemo(() => getStickyTop(), []);
+    const { products: rawProducts, getProducts, loading: productsLoading } = useProducts();
+    const { categories, allCategories, getAllCategories } = useProductCategories();
+    const vendorMobile = getActiveVendorMobile();
+
+    React.useEffect(() => {
+        const params = { limit: 'all', isDeleted: false };
+        if (vendorMobile) params.mobile = vendorMobile;
+        getProducts(params);
+        getAllCategories(params);
+    }, [getProducts, getAllCategories, vendorMobile]);
+
+    const categoriesList = React.useMemo(() => {
+        const list = allCategories?.length ? allCategories : categories;
+        return filterByVendor(list, vendorMobile);
+    }, [allCategories, categories, vendorMobile]);
+
+    const products = React.useMemo(() => {
+        return filterByVendor(rawProducts, vendorMobile);
+    }, [rawProducts, vendorMobile]);
 
     return (
         <>
@@ -61,7 +81,12 @@ const Product = () => {
                 bgImage={bannerBg}
             />
             <Container>
-                <FilterSection stickyTop={stickyTop} />
+                <FilterSection
+                    stickyTop={stickyTop}
+                    products={products}
+                    categories={categoriesList}
+                    loading={productsLoading}
+                />
             </Container>
             <Container className="relative z-10" style={patchBackground}>
                 <PatchSection

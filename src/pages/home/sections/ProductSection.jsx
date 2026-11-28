@@ -6,22 +6,31 @@ import SlideLayout from '../../../components/layout/sections/SlideLayout';
 import CardLayout from '../../../components/layout/sections/CardLayout';
 
 import {
-  productsData,
   navigateToProduct,
   navigateToCategory
 } from '../../../utils';
+import { useProducts, normalizeProduct } from '../../../feature/productSlice';
 
 const ProductSection = ({
     tag = 'SPECIAL OFFERS FOR YOU',
     title = 'Featured Products & Popular Designs',
     actionText = 'Shop All Products',
-    actionLink = '/products'
+    actionLink = '/products',
+    products: propProducts
 }) => {
     const navigate = useNavigate();
+    const { products: hookProducts, getProducts } = useProducts();
+
+    React.useEffect(() => {
+        if (!propProducts && (!hookProducts || hookProducts.length === 0)) {
+            getProducts({ limit: 'all', isDeleted: false });
+        }
+    }, [propProducts, hookProducts, getProducts]);
 
     const allProducts = React.useMemo(() => {
-        return productsData.filter((p) => !p.isBanner);
-    }, []);
+        const list = propProducts || hookProducts || [];
+        return (Array.isArray(list) ? list : []).filter((p) => p && !p.isBanner && !p.isDeleted).map(normalizeProduct);
+    }, [propProducts, hookProducts]);
 
     const firstRowProducts = React.useMemo(() => allProducts.slice(0, 6), [allProducts]);
     const secondRowProducts = React.useMemo(
@@ -49,13 +58,12 @@ const ProductSection = ({
 
             <SlideLayout
                 items={firstRowProducts}
-                className='py-30'
+                className="mt-20"
                 renderItem={(item) => (
                     <CardLayout
-                        key={item.id}
-                        version="product"
+                        key={item.id || item._id}
                         item={item}
-                        onClick={() => handleProductClick(item)}
+                        onProductClick={handleProductClick}
                         onCategoryClick={handleCategoryClick}
                     />
                 )}
@@ -63,13 +71,12 @@ const ProductSection = ({
 
             <SlideLayout
                 items={secondRowProducts}
-                className='py-10'
+                className="mt-30"
                 renderItem={(item) => (
                     <CardLayout
-                        key={item.id}
-                        version="product"
+                        key={item.id || item._id}
                         item={item}
-                        onClick={() => handleProductClick(item)}
+                        onProductClick={handleProductClick}
                         onCategoryClick={handleCategoryClick}
                     />
                 )}

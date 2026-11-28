@@ -14,6 +14,7 @@ import {
     resolveImagePath,
     navigateToCategory
 } from '../../../utils';
+import { useProductCategories, normalizeProductCategory, getActiveVendorMobile, filterByVendor } from '../../../feature/productCategorySlice';
 
 const ViewMoreButton = ({ text, link }) => {
     const navigate = useNavigate();
@@ -341,11 +342,27 @@ const VERSION_COMPONENTS = {
 const CategorySection = React.memo(({
     tag,
     title,
-    categories: propCategories = []
+    categories: propCategories
 }) => {
     const navigate = useNavigate();
     const categoryVersion = configData?.Category?.[0]?.CategoryVersion ?? 3;
-    const items = propCategories || [];
+    const { categories: hookCategories, allCategories, getAllCategories } = useProductCategories();
+    const vendorMobile = getActiveVendorMobile();
+
+    React.useEffect(() => {
+        if (!propCategories || propCategories.length === 0) {
+            const params = { limit: 'all', isDeleted: false };
+            if (vendorMobile) params.mobile = vendorMobile;
+            getAllCategories(params);
+        }
+    }, [propCategories, getAllCategories, vendorMobile]);
+
+    const categoriesList = React.useMemo(() => {
+        const raw = propCategories?.length ? propCategories : (allCategories?.length ? allCategories : hookCategories);
+        if (!Array.isArray(raw)) return [];
+        const active = raw.filter((c) => c && c.isActive !== false && !c.isDeleted).map(normalizeProductCategory);
+        return filterByVendor(active, vendorMobile);
+    }, [propCategories, allCategories, hookCategories, vendorMobile]);
 
     const handleCategoryClick = React.useCallback((cat) => {
         navigateToCategory(navigate, cat);
@@ -360,7 +377,7 @@ const CategorySection = React.memo(({
                 tag={tag}
                 title={title}
             />
-            <ActiveVersionComponent items={items} onCategoryClick={handleCategoryClick} />
+            <ActiveVersionComponent items={categoriesList} onCategoryClick={handleCategoryClick} />
         </div>
     );
 });

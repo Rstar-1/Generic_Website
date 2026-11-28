@@ -238,3 +238,24 @@ export const getCmsData = (sectionName, data = cmsData) => {
   }
   return result;
 };
+
+export const getCurrentUser = () => {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return null;
+    const raw = localStorage.getItem("user");
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const setCurrentUser = (user) => {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    if (user) {
+      localStorage.setItem("user", JSON.stringify(user));
+    } else {
+      localStorage.removeItem("user");
+    }
+  } catch {}
+};

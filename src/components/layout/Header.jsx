@@ -9,40 +9,51 @@ import Modal from "../common/Modal";
 import Dropdown from "../common/Dropdown";
 import Badge from "../common/Badge";
 import Fields from "../forms/Fields";
+import { Avatar } from "../common/Avatar";
+import Steps from "../common/Steps";
+import { showToast } from "../common/Toast";
+import FormBuilder from "../forms/FormBuilder";
 import EnquiryModal from "./generic/Enquiy";
 
 import {
   header,
   configData,
-  productsData,
-  categoriesData,
   resolveImagePath,
   getItemSlug,
   ALL_LANGUAGES,
   changeWebsiteLanguage,
   getSavedLanguage
 } from '../../utils';
+import { useProductCategories, normalizeProductCategory, getActiveVendorMobile, filterByVendor } from "../../feature/productCategorySlice";
+import { useProducts, normalizeProduct } from "../../feature/productSlice";
+import { useAuth } from "../../feature/authSlice";
+import { useRoles } from "../../feature/roleSlice";
 
 import { useCart } from "../../feature/cartSlice";
 
 const formatMegaProduct = (p) => ({
-  id: p.id,
-  title: p.name,
-  name: p.name,
+  id: p.id || p._id,
+  title: p.name || p.title,
+  name: p.name || p.title,
   image: resolveImagePath(p.image),
-  href: `/product/${getItemSlug(p) || p.id}`,
+  href: `/product/${getItemSlug(p) || p.id || p._id}`,
   badge: p.badge?.text,
   price: p.priceFormatted || (p.price ? `₹${p.price}` : null),
 });
 
-const buildDynamicMegaMenu = () => {
+const buildDynamicMegaMenu = (categoriesList = [], productsList = []) => {
   const menu = {};
-  const realProducts = (productsData || []).filter((p) => !p.isBanner);
+  const realProducts = (productsList || []).filter((p) => !p.isBanner);
 
-  (categoriesData || []).forEach((cat) => {
-    const key = cat.megaMenuKey || cat.slug;
+  (categoriesList || []).forEach((cat) => {
+    const key = cat.megaMenuKey || cat.slug || String(cat.id || cat._id);
+    const catId = String(cat.id || cat._id || '');
+    const catName = String(cat.name || cat.title || cat.categoryName || '').toLowerCase();
+
     const catProducts = realProducts.filter(
-      (p) => p.categoryId === cat.id || p.category?.toLowerCase() === cat.name?.toLowerCase() || p.megaMenuKey === key
+      (p) => String(p.categoryId || '') === catId ||
+        String(p.category || p.categoryName || '').toLowerCase() === catName ||
+        p.megaMenuKey === key
     );
 
     const subCatMap = new Map();
@@ -51,15 +62,15 @@ const buildDynamicMegaMenu = () => {
       : [];
 
     definedSubCategories.forEach((sub) => {
-      const subId = typeof sub === "string" ? sub.toLowerCase().replace(/[^a-z0-9]/g, "-") : String(sub.id);
-      const subName = typeof sub === "string" ? sub : sub.name;
+      const subId = typeof sub === "string" ? sub.toLowerCase().replace(/[^a-z0-9]/g, "-") : String(sub.id || sub._id);
+      const subName = typeof sub === "string" ? sub : (sub.name || sub.title || sub.categoryName);
       subCatMap.set(subId, { id: subId, name: subName, badge: null, items: [] });
     });
 
     catProducts.forEach((p) => {
       const pSubId = p.subCategoryId ? String(p.subCategoryId).toLowerCase() : "";
       const pSubName = (p.subCategory || "").toLowerCase();
-      const pName = (p.name || "").toLowerCase();
+      const pName = (p.name || p.title || "").toLowerCase();
 
       let targetSubId = null;
       for (const [subId, subData] of subCatMap.entries()) {
@@ -80,7 +91,7 @@ const buildDynamicMegaMenu = () => {
         targetSubId = p.subCategoryId || (p.subCategory ? p.subCategory.toLowerCase().replace(/[^a-z0-9]/g, "-") : `sub-${subCatMap.size + 1}`);
         subCatMap.set(targetSubId, {
           id: targetSubId,
-          name: p.subCategory || p.name,
+          name: p.subCategory || p.name || p.title,
           badge: p.badge?.text === "Coming Soon" ? "Coming Soon" : p.badge?.text || null,
           items: [],
         });
@@ -103,24 +114,11 @@ const buildDynamicMegaMenu = () => {
       }
     });
 
-    menu[key] = { id: cat.id, name: cat.name, categories: subCategoriesList };
+    menu[key] = { id: cat.id || cat._id, name: cat.name || cat.title || cat.categoryName, categories: subCategoriesList };
   });
 
   return menu;
 };
-
-const dynamicMegaMenu = buildDynamicMegaMenu();
-
-const categoryMenuItems = [
-  ...(categoriesData || []).map((cat) => ({
-    label: cat.name || cat.title,
-    href: `/product?category=${encodeURIComponent(cat.name || cat.title)}`,
-    hasMegaMenu: true,
-    megaMenuKey: cat.megaMenuKey || cat.slug,
-    badge: cat.badge || null,
-  })),
-  ...(header.bottomBar?.menu || []),
-];
 
 const headerType = configData?.Header?.HeaderType ?? configData?.Header?.[0]?.HeaderType ?? 1;
 const isStickyConfig = Boolean(
@@ -373,7 +371,7 @@ const HeaderNavigation = React.memo(
 HeaderNavigation.displayName = "HeaderNavigation";
 
 const HeaderBottomBar = React.memo(
-  ({ pathname, hoveredNav, activeMegaMenu, isHeaderWhite, onNavMouseEnter, onNavMouseLeave }) => {
+  ({ categoryMenuItems = [], pathname, hoveredNav, activeMegaMenu, isHeaderWhite, onNavMouseEnter, onNavMouseLeave }) => {
     if (configData?.Header?.[0]?.HeaderBottomBar === false || !categoryMenuItems.length) return null;
 
     return (
@@ -536,7 +534,660 @@ const CartSidebar = React.memo(
 );
 CartSidebar.displayName = "CartSidebar";
 
-const HeaderActions = React.memo(({ isHeaderWhite, isMobileOpen, setIsMobileOpen, onNavigate, cartQty, onOpenCart }) => {
+/* ==========================================================================
+   AUTH MODALS & CONFIGURATIONS
+   ========================================================================== */
+const LOGIN_FIELDS = [
+  {
+    name: "mobile",
+    type: "tel",
+    label: "Mobile Number",
+    placeholder: "Enter mobile number",
+    validation: { required: true, mobile: true }
+  },
+  {
+    name: "password",
+    type: "password",
+    label: "Password",
+    placeholder: "Enter password",
+    validation: { required: true }
+  }
+];
+
+const FORGOT_STEPS = ["Account", "Verification", "Reset Password"];
+
+const FORGOT_STEP1_FIELDS = [
+  {
+    name: "contact",
+    type: "text",
+    label: "Email or Mobile Number",
+    placeholder: "Enter registered email or mobile number",
+    validation: { required: true }
+  }
+];
+
+const FORGOT_STEP2_FIELDS = [
+  {
+    name: "otp",
+    type: "otp",
+    otpCount: 4,
+    length: 4,
+    label: "Verification Code",
+    placeholder: "Enter 4-digit OTP",
+    validation: { required: true, minLength: 4 }
+  }
+];
+
+const FORGOT_STEP3_FIELDS = [
+  {
+    name: "password",
+    type: "password",
+    label: "New Password",
+    placeholder: "Enter new password",
+    validation: { required: true, minLength: 6 }
+  },
+  {
+    name: "confirmPassword",
+    type: "password",
+    label: "Confirm Password",
+    placeholder: "Confirm new password",
+    validation: { required: true, minLength: 6 }
+  }
+];
+
+const REGISTER_STEPS = ["Personal", "Contact", "Security", "Verify"];
+
+const getRegisterStep1Fields = (defaultName = "") => [
+  {
+    name: "role",
+    type: "select",
+    label: "Register As",
+    defaultValue: "user",
+    options: [
+      { label: "User", value: "user" }
+    ],
+    validation: { required: true }
+  },
+  {
+    name: "fullname",
+    type: "text",
+    label: "Full Name",
+    placeholder: "Enter your full name",
+    defaultValue: defaultName || "",
+    validation: { required: true }
+  }
+];
+
+const REGISTER_STEP2_FIELDS = [
+  {
+    name: "email",
+    type: "email",
+    label: "Email Address",
+    placeholder: "Enter your email address",
+    validation: { required: true, email: true }
+  },
+  {
+    name: "mobile",
+    type: "tel",
+    label: "Mobile Number",
+    placeholder: "Enter mobile number",
+    validation: { required: true, mobile: true }
+  }
+];
+
+const REGISTER_STEP3_FIELDS = [
+  {
+    name: "password",
+    type: "password",
+    label: "Password",
+    placeholder: "Create password (min 6 chars)",
+    validation: { required: true, minLength: 6 }
+  },
+  {
+    name: "confirmPassword",
+    type: "password",
+    label: "Confirm Password",
+    placeholder: "Confirm password",
+    validation: { required: true, minLength: 6 }
+  }
+];
+
+const REGISTER_STEP4_FIELDS = [
+  {
+    name: "otp",
+    type: "otp",
+    otpCount: 4,
+    length: 4,
+    label: "Verification Code",
+    placeholder: "Enter 4-digit OTP",
+    validation: { required: true, minLength: 4 }
+  }
+];
+
+const LoginModal = React.memo(({ isOpen, onClose, onOpenRegister, onOpenForgot }) => {
+  const { login, loading } = useAuth();
+  const [errorMsg, setErrorMsg] = React.useState("");
+
+  React.useEffect(() => {
+    if (isOpen) setErrorMsg("");
+  }, [isOpen]);
+
+  const handleSubmit = async (formData) => {
+    setErrorMsg("");
+    try {
+      const res = await login(formData);
+      if (res?.error) {
+        const msg = res.error?.message || res.payload || "Login failed";
+        setErrorMsg(msg);
+        showToast(msg, "danger");
+      } else {
+        showToast("Logged in successfully", "success");
+        onClose();
+      }
+    } catch (err) {
+      const msg = err.message || "Login failed";
+      setErrorMsg(msg);
+      showToast(msg, "danger");
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Sign In"
+      size="sm"
+    >
+      <div className="p-10">
+        {errorMsg && (
+          <div className="p-10 mb-14 bg-light-danger rounded-5 text-danger small-text">
+            {errorMsg}
+          </div>
+        )}
+        <FormBuilder
+          fields={LOGIN_FIELDS}
+          onSubmit={handleSubmit}
+          submitText={loading ? "Signing In..." : "Sign In"}
+          isSubmitting={loading}
+          buttonBg="primary"
+          buttonColor="white"
+          buttonClassName="rounded-30 w-full"
+        />
+        <div className="flex items-center justify-between mt-16 pt-14 bordt">
+          <Button
+            version="v0"
+            bg="transparent"
+            color="primary"
+            text="Forgot Password?"
+            className="mini-text font-500 cursor-pointer p-0"
+            onClick={() => {
+              onClose();
+              onOpenForgot();
+            }}
+          />
+          <div className="flex items-center gap-4">
+            <span className="mini-text text-gray">New here?</span>
+            <Button
+              version="v0"
+              bg="transparent"
+              color="primary"
+              text="Register"
+              className="mini-text font-600 cursor-pointer p-0"
+              onClick={() => {
+                onClose();
+                onOpenRegister();
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+});
+LoginModal.displayName = "LoginModal";
+
+const ForgotPasswordModal = React.memo(({ isOpen, onClose, onOpenLogin }) => {
+  const { forgotPassword, verifyForgotOtp, resetPassword, loading } = useAuth();
+  const [currentStep, setCurrentStep] = React.useState(1);
+  const [formData, setFormData] = React.useState({ contact: "", otp: "", password: "", confirmPassword: "" });
+  const [errorMsg, setErrorMsg] = React.useState("");
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setCurrentStep(1);
+      setFormData({ contact: "", otp: "", password: "", confirmPassword: "" });
+      setErrorMsg("");
+    }
+  }, [isOpen]);
+
+  const handleStep1 = async (data) => {
+    setErrorMsg("");
+    try {
+      const res = await forgotPassword({ contact: data.contact, email: data.contact, mobile: data.contact });
+      if (res?.error) {
+        const msg = res.error?.message || res.payload || "Failed to send verification OTP";
+        setErrorMsg(msg);
+        showToast(msg, "danger");
+      } else {
+        setFormData((prev) => ({ ...prev, contact: data.contact }));
+        showToast("OTP sent successfully", "success");
+        setCurrentStep(2);
+      }
+    } catch (err) {
+      setErrorMsg(err.message || "Failed to send OTP");
+    }
+  };
+
+  const handleStep2 = async (data) => {
+    setErrorMsg("");
+    try {
+      const res = await verifyForgotOtp({ contact: formData.contact, otp: data.otp });
+      if (res?.error) {
+        const msg = res.error?.message || res.payload || "Invalid OTP code";
+        setErrorMsg(msg);
+        showToast(msg, "danger");
+      } else {
+        setFormData((prev) => ({ ...prev, otp: data.otp }));
+        showToast("OTP verified successfully", "success");
+        setCurrentStep(3);
+      }
+    } catch (err) {
+      setErrorMsg(err.message || "Verification failed");
+    }
+  };
+
+  const handleStep3 = async (data) => {
+    if (data.password !== data.confirmPassword) {
+      setErrorMsg("Passwords do not match");
+      showToast("Passwords do not match", "danger");
+      return;
+    }
+    setErrorMsg("");
+    try {
+      const res = await resetPassword({
+        contact: formData.contact,
+        otp: formData.otp,
+        password: data.password,
+        confirmPassword: data.confirmPassword
+      });
+      if (res?.error) {
+        const msg = res.error?.message || res.payload || "Failed to reset password";
+        setErrorMsg(msg);
+        showToast(msg, "danger");
+      } else {
+        showToast("Password reset successfully! Please sign in.", "success");
+        onClose();
+        onOpenLogin();
+      }
+    } catch (err) {
+      setErrorMsg(err.message || "Reset failed");
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Reset Password"
+      size="sm"
+    >
+      <div className="p-10">
+        <Steps
+          currentStep={currentStep}
+          steps={FORGOT_STEPS}
+          version="v2"
+          className="mb-20"
+        />
+        {errorMsg && (
+          <div className="p-10 mb-14 bg-light-danger rounded-5 text-danger small-text">
+            {errorMsg}
+          </div>
+        )}
+
+        {currentStep === 1 && (
+          <FormBuilder
+            fields={FORGOT_STEP1_FIELDS}
+            values={{ contact: formData.contact }}
+            onSubmit={handleStep1}
+            submitText={loading ? "Sending..." : "Send Verification Code"}
+            isSubmitting={loading}
+            buttonBg="primary"
+            buttonColor="white"
+            buttonClassName="rounded-30 w-full"
+          />
+        )}
+
+        {currentStep === 2 && (
+          <FormBuilder
+            fields={FORGOT_STEP2_FIELDS}
+            onSubmit={handleStep2}
+            submitText={loading ? "Verifying..." : "Verify Code"}
+            isSubmitting={loading}
+            onBack={() => setCurrentStep(1)}
+            backText="Change Contact"
+            buttonBg="primary"
+            buttonColor="white"
+            buttonClassName="rounded-30 w-full"
+          />
+        )}
+
+        {currentStep === 3 && (
+          <FormBuilder
+            fields={FORGOT_STEP3_FIELDS}
+            onSubmit={handleStep3}
+            submitText={loading ? "Resetting..." : "Set New Password"}
+            isSubmitting={loading}
+            buttonBg="primary"
+            buttonColor="white"
+            buttonClassName="rounded-30 w-full"
+          />
+        )}
+
+        <div className="flex items-center justify-center mt-16 pt-14 bordt">
+          <Button
+            version="v0"
+            bg="transparent"
+            color="primary"
+            text="Back to Sign In"
+            className="mini-text font-600 cursor-pointer p-0"
+            onClick={() => {
+              onClose();
+              onOpenLogin();
+            }}
+          />
+        </div>
+      </div>
+    </Modal>
+  );
+});
+ForgotPasswordModal.displayName = "ForgotPasswordModal";
+
+const RegisterModal = React.memo(({ isOpen, onClose, onOpenLogin }) => {
+  const { register, verifyOtp, loading } = useAuth();
+  const { roles, fetchRoles } = useRoles();
+  const [currentStep, setCurrentStep] = React.useState(1);
+  const [formData, setFormData] = React.useState({
+    role: "user",
+    fullname: "",
+    email: "",
+    mobile: "",
+    password: "",
+    confirmPassword: "",
+    otp: ""
+  });
+  const [errorMsg, setErrorMsg] = React.useState("");
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setCurrentStep(1);
+      setFormData({
+        role: "user",
+        fullname: "",
+        email: "",
+        mobile: "",
+        password: "",
+        confirmPassword: "",
+        otp: ""
+      });
+      setErrorMsg("");
+      fetchRoles?.({ limit: "all" });
+    }
+  }, [isOpen, fetchRoles]);
+
+  const userRole = React.useMemo(() => {
+    if (!Array.isArray(roles)) return null;
+    return roles.find((r) => (r.rolename || r.name || r.role || "").toLowerCase() === "user") || null;
+  }, [roles]);
+
+  const handleStep1 = (data) => {
+    setFormData((prev) => ({ ...prev, role: "user", fullname: data.fullname }));
+    setCurrentStep(2);
+  };
+
+  const handleStep2 = (data) => {
+    setFormData((prev) => ({ ...prev, email: data.email, mobile: data.mobile }));
+    setCurrentStep(3);
+  };
+
+  const handleStep3 = async (data) => {
+    if (data.password !== data.confirmPassword) {
+      setErrorMsg("Passwords do not match");
+      showToast("Passwords do not match", "danger");
+      return;
+    }
+    setErrorMsg("");
+    const payload = {
+      role: "user",
+      roleId: userRole?._id || userRole?.id || undefined,
+      fullname: formData.fullname,
+      email: formData.email,
+      mobile: formData.mobile,
+      password: data.password,
+      confirmPassword: data.confirmPassword
+    };
+    try {
+      const res = await register(payload);
+      if (res?.error) {
+        const msg = res.error?.message || res.payload || "Registration failed";
+        setErrorMsg(msg);
+        showToast(msg, "danger");
+      } else {
+        setFormData((prev) => ({ ...prev, password: data.password, confirmPassword: data.confirmPassword }));
+        const needsOtp = res?.payload?.needsOtp !== false;
+        if (needsOtp) {
+          showToast("Account created! Please verify OTP.", "info");
+          setCurrentStep(4);
+        } else {
+          showToast("Account created successfully! Please sign in.", "success");
+          onClose();
+          onOpenLogin();
+        }
+      }
+    } catch (err) {
+      setErrorMsg(err.message || "Registration failed");
+    }
+  };
+
+  const handleStep4 = async (data) => {
+    setErrorMsg("");
+    try {
+      const res = await verifyOtp({
+        email: formData.email,
+        mobile: formData.mobile,
+        otp: data.otp
+      });
+      if (res?.error) {
+        const msg = res.error?.message || res.payload || "Invalid verification code";
+        setErrorMsg(msg);
+        showToast(msg, "danger");
+      } else {
+        showToast("Registration verified successfully! Please sign in.", "success");
+        onClose();
+        onOpenLogin();
+      }
+    } catch (err) {
+      setErrorMsg(err.message || "Verification failed");
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Create Account"
+      size="sm"
+    >
+      <div className="p-10">
+        <Steps
+          currentStep={currentStep}
+          steps={REGISTER_STEPS}
+          version="v2"
+          className="mb-20"
+        />
+        {errorMsg && (
+          <div className="p-10 mb-14 bg-light-danger rounded-5 text-danger small-text">
+            {errorMsg}
+          </div>
+        )}
+
+        {currentStep === 1 && (
+          <FormBuilder
+            fields={getRegisterStep1Fields(formData.fullname)}
+            values={{ role: "user", fullname: formData.fullname }}
+            onSubmit={handleStep1}
+            submitText="Continue"
+            buttonBg="primary"
+            buttonColor="white"
+            buttonClassName="rounded-30 w-full"
+          />
+        )}
+
+        {currentStep === 2 && (
+          <FormBuilder
+            fields={REGISTER_STEP2_FIELDS}
+            values={{ email: formData.email, mobile: formData.mobile }}
+            onSubmit={handleStep2}
+            submitText="Continue"
+            onBack={() => setCurrentStep(1)}
+            backText="Back"
+            buttonBg="primary"
+            buttonColor="white"
+            buttonClassName="rounded-30 w-full"
+          />
+        )}
+
+        {currentStep === 3 && (
+          <FormBuilder
+            fields={REGISTER_STEP3_FIELDS}
+            onSubmit={handleStep3}
+            submitText={loading ? "Registering..." : "Create Account"}
+            isSubmitting={loading}
+            onBack={() => setCurrentStep(2)}
+            backText="Back"
+            buttonBg="primary"
+            buttonColor="white"
+            buttonClassName="rounded-30 w-full"
+          />
+        )}
+
+        {currentStep === 4 && (
+          <FormBuilder
+            fields={REGISTER_STEP4_FIELDS}
+            onSubmit={handleStep4}
+            submitText={loading ? "Verifying..." : "Complete Registration"}
+            isSubmitting={loading}
+            buttonBg="primary"
+            buttonColor="white"
+            buttonClassName="rounded-30 w-full"
+          />
+        )}
+
+        <div className="flex items-center justify-center mt-16 pt-14 bordt">
+          <div className="flex items-center gap-4">
+            <span className="mini-text text-gray">Already have an account?</span>
+            <Button
+              version="v0"
+              bg="transparent"
+              color="primary"
+              text="Sign In"
+              className="mini-text font-600 cursor-pointer p-0"
+              onClick={() => {
+                onClose();
+                onOpenLogin();
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+});
+RegisterModal.displayName = "RegisterModal";
+
+const UserProfileDropdown = React.memo(({ user, isHeaderWhite, onLogout }) => {
+  const [isOpen, setIsOpen] = React.useState(false);
+  const triggerRef = React.useRef(null);
+
+  const displayName = user?.fullname || user?.name || "User";
+  const displayRole = user?.rolename || user?.role || "user";
+  const displayContact = user?.email || user?.mobile || "";
+
+  return (
+    <div className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="flex items-center gap-6 p-4 rounded-30 border-0 bg-transparent cursor-pointer"
+        aria-label="User Profile"
+      >
+        <Avatar
+          src={resolveImagePath(user?.image)}
+          name={displayName}
+          size={36}
+          className="border-primary"
+        />
+        <span className={`sm-hidden mini-text font-600 capitalize ${isHeaderWhite ? "text-dark" : "text-white"}`}>
+          {displayName.split(" ")[0]}
+        </span>
+        <Icon name="ChevronDown" width="12" height="12" stroke={isHeaderWhite ? "var(--dark)" : "white"} />
+      </button>
+
+      <Dropdown
+        isOpen={isOpen}
+        onClose={() => setIsOpen(false)}
+        triggerRef={triggerRef}
+        align="right"
+        className="bg-white p-15 rounded-10 shadow-lg min-w-220 z-99"
+        style={{ minWidth: "220px", marginTop: "8px" }}
+      >
+        <div className="pb-12 bordb">
+          <p className="small-text font-600 text-dark capitalize truncate">{displayName}</p>
+          {displayContact && (
+            <p className="mini-text text-gray truncate mt-2">{displayContact}</p>
+          )}
+          <Badge
+            text={displayRole}
+            color="primary"
+            size="xs"
+            shape="pill"
+            className="mt-6 capitalize font-500"
+          />
+        </div>
+        <div className="pt-10">
+          <Button
+            onClick={() => {
+              setIsOpen(false);
+              onLogout();
+            }}
+            text="Sign Out"
+            icon="Logout"
+            iconWidth="14"
+            iconHeight="14"
+            version="v2"
+            bg="light-danger"
+            color="danger"
+            className="w-full rounded-20"
+          />
+        </div>
+      </Dropdown>
+    </div>
+  );
+});
+UserProfileDropdown.displayName = "UserProfileDropdown";
+
+const HeaderActions = React.memo(({
+  isHeaderWhite,
+  isMobileOpen,
+  setIsMobileOpen,
+  onNavigate,
+  cartQty,
+  onOpenCart,
+  onOpenLogin,
+  user,
+  isAuthenticated,
+  onLogout
+}) => {
   const phone = import.meta.env.VITE_PHONE || "07942562287";
   const handleCall = () => {
     window.location.href = `tel:${phone}`;
@@ -562,7 +1213,28 @@ const HeaderActions = React.memo(({ isHeaderWhite, isMobileOpen, setIsMobileOpen
 
         <CartButton isMobile={false} cartQty={cartQty} onOpenCart={onOpenCart} isHeaderWhite={isHeaderWhite} />
 
-        <Button
+        {isAuthenticated && user ? (
+          <UserProfileDropdown user={user} isHeaderWhite={isHeaderWhite} onLogout={onLogout} />
+        ) : (
+          <Button
+            aria-label="Sign In"
+            onClick={onOpenLogin}
+            icon="Customers"
+            iconWidth="16"
+            iconHeight="16"
+            iconStrokeWidth="2"
+            variant="outline"
+            border={!isStickyConfig || isHeaderWhite ? "primary" : "white"}
+            iconStroke={getNavColor(isHeaderWhite, isHeaderWhite)}
+            text="Sign In"
+            version="v2"
+            bg="transparent"
+            color={!isStickyConfig || isHeaderWhite ? "dark" : "white"}
+            className="rounded-30 px-14 py-6 font-500"
+          />
+        )}
+
+        {/* <Button
           text="Get A Quote"
           onClick={() => onNavigate("/connect")}
           bg="primary"
@@ -574,7 +1246,7 @@ const HeaderActions = React.memo(({ isHeaderWhite, isMobileOpen, setIsMobileOpen
           iconHeight="16"
           version="v1"
           className="rounded-30"
-        />
+        /> */}
       </div>
 
       <div className="hidden md-flex sm-flex items-center gap-4">
@@ -589,6 +1261,22 @@ const HeaderActions = React.memo(({ isHeaderWhite, isMobileOpen, setIsMobileOpen
           version="icon"
           bg="transparent"
         />
+
+        {isAuthenticated && user ? (
+          <UserProfileDropdown user={user} isHeaderWhite={isHeaderWhite} onLogout={onLogout} />
+        ) : (
+          <Button
+            aria-label="Sign In"
+            onClick={onOpenLogin}
+            icon="Customers"
+            iconWidth="22"
+            iconHeight="22"
+            iconStrokeWidth="1.5"
+            iconStroke={getIconColor(isHeaderWhite)}
+            version="icon"
+            bg="transparent"
+          />
+        )}
 
         <CartButton isMobile={true} cartQty={cartQty} onOpenCart={onOpenCart} isHeaderWhite={isHeaderWhite} />
 
@@ -610,7 +1298,7 @@ const HeaderActions = React.memo(({ isHeaderWhite, isMobileOpen, setIsMobileOpen
 HeaderActions.displayName = "HeaderActions";
 
 const MegaMenu = React.memo(
-  ({ activeMegaMenu, activeCategoryTab, setActiveCategoryTab, onClose, onMouseEnter, onMouseLeave }) => {
+  ({ dynamicMegaMenu, activeMegaMenu, activeCategoryTab, setActiveCategoryTab, onClose, onMouseEnter, onMouseLeave }) => {
     const currentMenu = React.useMemo(() => {
       if (!activeMegaMenu) return null;
       return dynamicMegaMenu?.[activeMegaMenu] || null;
@@ -701,7 +1389,7 @@ const MegaMenu = React.memo(
 );
 MegaMenu.displayName = "MegaMenu";
 
-const MobileMenu = React.memo(({ isMobileOpen, pathname, onClose, onNavigate }) => {
+const MobileMenu = React.memo(({ isMobileOpen, pathname, onClose, onNavigate, categoryMenuItems = [], dynamicMegaMenu = {} }) => {
   const [menuView, setMenuView] = React.useState({ level: 0 });
 
   React.useEffect(() => {
@@ -897,8 +1585,60 @@ const Header = () => {
   const [activeMegaMenu, setActiveMegaMenu] = React.useState(null);
   const [activeCategoryTab, setActiveCategoryTab] = React.useState(null);
   const [isEnquiryModalOpen, setIsEnquiryModalOpen] = React.useState(false);
+  const [isLoginModalOpen, setIsLoginModalOpen] = React.useState(false);
+  const [isRegisterModalOpen, setIsRegisterModalOpen] = React.useState(false);
+  const [isForgotPasswordModalOpen, setIsForgotPasswordModalOpen] = React.useState(false);
+
+  const { user, isAuthenticated, logout } = useAuth();
+
+  const handleLogout = React.useCallback(async () => {
+    try {
+      await logout();
+      showToast("Signed out successfully", "info");
+    } catch { }
+  }, [logout]);
 
   const megaMenuTimerRef = React.useRef(null);
+
+  const { categories: hookCategories, allCategories, getAllCategories } = useProductCategories();
+  const { products: hookProducts, getProducts } = useProducts();
+  const vendorMobile = getActiveVendorMobile();
+
+  React.useEffect(() => {
+    const params = { limit: 'all', isDeleted: false };
+    if (vendorMobile) params.mobile = vendorMobile;
+    getAllCategories(params);
+    getProducts(params);
+  }, [getAllCategories, getProducts, vendorMobile]);
+
+  const categoriesList = React.useMemo(() => {
+    const list = allCategories?.length ? allCategories : hookCategories;
+    if (!Array.isArray(list)) return [];
+    const active = list.filter((c) => c && c.isActive !== false && !c.isDeleted).map(normalizeProductCategory);
+    return filterByVendor(active, vendorMobile);
+  }, [allCategories, hookCategories, vendorMobile]);
+
+  const productsList = React.useMemo(() => {
+    if (!Array.isArray(hookProducts)) return [];
+    const filtered = filterByVendor(hookProducts, vendorMobile);
+    return filtered.filter((p) => p && !p.isDeleted && !p.isBanner).map(normalizeProduct);
+  }, [hookProducts, vendorMobile]);
+
+  const dynamicMegaMenu = React.useMemo(
+    () => buildDynamicMegaMenu(categoriesList, productsList),
+    [categoriesList, productsList]
+  );
+
+  const categoryMenuItems = React.useMemo(() => [
+    ...categoriesList.map((cat) => ({
+      label: cat.name || cat.title || cat.categoryName,
+      href: `/product?category=${encodeURIComponent(cat.name || cat.title || cat.categoryName)}`,
+      hasMegaMenu: true,
+      megaMenuKey: cat.megaMenuKey || cat.slug || String(cat.id || cat._id),
+      badge: cat.badge || null,
+    })),
+    ...(header.bottomBar?.menu || []),
+  ], [categoriesList]);
 
   const {
     cartItems,
@@ -953,7 +1693,7 @@ const Header = () => {
     if (targetMegaKey && dynamicMegaMenu?.[targetMegaKey]?.categories?.[0]?.id) {
       setActiveCategoryTab(dynamicMegaMenu[targetMegaKey].categories[0].id);
     }
-  }, []);
+  }, [dynamicMegaMenu]);
 
   const handleNavMouseLeave = React.useCallback(() => {
     megaMenuTimerRef.current = setTimeout(() => {
@@ -1030,11 +1770,16 @@ const Header = () => {
               onNavigate={navigate}
               cartQty={cartQty}
               onOpenCart={handleOpenCart}
+              onOpenLogin={() => setIsLoginModalOpen(true)}
+              user={user}
+              isAuthenticated={isAuthenticated}
+              onLogout={handleLogout}
             />
           </div>
         </Container>
 
         <HeaderBottomBar
+          categoryMenuItems={categoryMenuItems}
           pathname={location.pathname}
           hoveredNav={hoveredNav}
           activeMegaMenu={activeMegaMenu}
@@ -1044,6 +1789,7 @@ const Header = () => {
         />
 
         <MegaMenu
+          dynamicMegaMenu={dynamicMegaMenu}
           activeMegaMenu={activeMegaMenu}
           activeCategoryTab={activeCategoryTab}
           setActiveCategoryTab={setActiveCategoryTab}
@@ -1053,6 +1799,8 @@ const Header = () => {
         />
 
         <MobileMenu
+          categoryMenuItems={categoryMenuItems}
+          dynamicMegaMenu={dynamicMegaMenu}
           isMobileOpen={isMobileOpen}
           pathname={location.pathname}
           onClose={handleCloseMobile}
@@ -1077,6 +1825,25 @@ const Header = () => {
           cartItems={cartItems}
           onSetQuantity={handleSetQuantity}
           onRemove={removeFromCart}
+        />
+
+        <LoginModal
+          isOpen={isLoginModalOpen}
+          onClose={() => setIsLoginModalOpen(false)}
+          onOpenRegister={() => setIsRegisterModalOpen(true)}
+          onOpenForgot={() => setIsForgotPasswordModalOpen(true)}
+        />
+
+        <RegisterModal
+          isOpen={isRegisterModalOpen}
+          onClose={() => setIsRegisterModalOpen(false)}
+          onOpenLogin={() => setIsLoginModalOpen(true)}
+        />
+
+        <ForgotPasswordModal
+          isOpen={isForgotPasswordModalOpen}
+          onClose={() => setIsForgotPasswordModalOpen(false)}
+          onOpenLogin={() => setIsLoginModalOpen(true)}
         />
       </div>
     </Container>

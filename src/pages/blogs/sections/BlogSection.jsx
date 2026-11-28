@@ -30,10 +30,8 @@ const BlogSection = React.memo(({
     const [selectedCategory, setSelectedCategory] = React.useState(paramCategory || null);
 
     React.useEffect(() => {
-        if (paramCategory !== null) {
-            setSelectedCategory(paramCategory);
-            setCurrentPage(1);
-        }
+        setSelectedCategory(paramCategory || null);
+        setCurrentPage(1);
     }, [paramCategory]);
 
     const blogsList = React.useMemo(() => propBlogs || [], [propBlogs]);
@@ -41,14 +39,20 @@ const BlogSection = React.memo(({
 
     const activeCategory = React.useMemo(() => {
         if (!selectedCategory) return null;
-        return categoriesList.find((c) =>
-            c.id === selectedCategory ||
-            c._id === selectedCategory ||
-            String(c.id) === String(selectedCategory) ||
-            String(c._id) === String(selectedCategory) ||
-            (c.name && c.name.toLowerCase() === String(selectedCategory).toLowerCase()) ||
-            (c.categoryName && c.categoryName.toLowerCase() === String(selectedCategory).toLowerCase())
-        ) || findCategory(categoriesList, selectedCategory);
+        const sel = String(selectedCategory).trim().toLowerCase();
+        const selSlug = slugify(selectedCategory);
+        return categoriesList.find((c) => {
+            const cId = String(c.id || '').trim().toLowerCase();
+            const cMongoId = String(c._id || c.mongoId || '').trim().toLowerCase();
+            const cName = String(c.categoryName || c.name || '').trim().toLowerCase();
+            const cSlug = slugify(c.categoryName || c.name || '');
+            return Boolean(
+                (cId && cId === sel) ||
+                (cMongoId && cMongoId === sel) ||
+                (cName && cName === sel) ||
+                (cSlug && selSlug && cSlug === selSlug)
+            );
+        }) || findCategory(categoriesList, selectedCategory);
     }, [selectedCategory, categoriesList]);
 
     const activeCategoryLabel = activeCategory?.name || activeCategory?.categoryName || selectedCategory;
@@ -57,23 +61,40 @@ const BlogSection = React.memo(({
         const query = searchQuery.trim().toLowerCase();
         const cat = selectedCategory;
 
+        const activeCatId = String(activeCategory?._id || activeCategory?.mongoId || '').trim().toLowerCase();
+        const activeCustomId = String(activeCategory?.id || '').trim().toLowerCase();
+        const activeCatName = String(activeCategory?.name || activeCategory?.categoryName || '').trim().toLowerCase();
+        const activeCatSlug = slugify(activeCatName);
+
+        const sel = String(cat || '').trim().toLowerCase();
+        const selSlug = slugify(cat || '');
+
         return blogsList.filter((post) => {
             const matchesQuery = query
-                ? post.title?.toLowerCase().includes(query) ||
-                  post.name?.toLowerCase().includes(query) ||
-                  post.blogName?.toLowerCase().includes(query) ||
-                  post.excerpt?.toLowerCase().includes(query) ||
-                  post.description?.toLowerCase().includes(query) ||
-                  post.category?.toLowerCase().includes(query) ||
-                  post.categoryName?.toLowerCase().includes(query)
+                ? (post.title || '').toLowerCase().includes(query) ||
+                  (post.name || '').toLowerCase().includes(query) ||
+                  (post.blogName || '').toLowerCase().includes(query) ||
+                  (post.excerpt || '').toLowerCase().includes(query) ||
+                  (post.shortDesc || '').toLowerCase().includes(query) ||
+                  (post.description || '').toLowerCase().includes(query) ||
+                  (post.category || '').toLowerCase().includes(query) ||
+                  (post.categoryName || '').toLowerCase().includes(query)
                 : true;
 
+            const postCatId = String(post.categoryId?._id || post.categoryId?.id || post.categoryId || '').trim().toLowerCase();
+            const postCatName = String(post.categoryName || post.category || '').trim().toLowerCase();
+            const postCatSlug = slugify(post.categoryName || post.category || '');
+
             const matchesCategory = cat
-                ? post.categoryId === cat ||
-                  String(post.categoryId) === String(cat) ||
-                  (activeCategory && (post.categoryId === activeCategory.id || post.categoryId === activeCategory._id)) ||
-                  (post.category && String(post.category).toLowerCase() === String(cat).toLowerCase()) ||
-                  (post.categoryName && String(post.categoryName).toLowerCase() === String(cat).toLowerCase())
+                ? Boolean(
+                    (activeCatId && postCatId === activeCatId) ||
+                    (activeCustomId && postCatId === activeCustomId) ||
+                    (postCatId && postCatId === sel) ||
+                    (activeCatName && postCatName === activeCatName) ||
+                    (activeCatSlug && postCatSlug && postCatSlug === activeCatSlug) ||
+                    (postCatName && postCatName === sel) ||
+                    (postCatSlug && selSlug && postCatSlug === selSlug)
+                  )
                 : true;
 
             return matchesQuery && matchesCategory;
@@ -101,7 +122,7 @@ const BlogSection = React.memo(({
     }, [navigate]);
 
     const handleSelectCategory = React.useCallback((catId) => {
-        setSelectedCategory(catId);
+        setSelectedCategory(catId || null);
         setCurrentPage(1);
         setIsMobileCategoryOpen(false);
         if (catId) {
@@ -181,8 +202,8 @@ const BlogSection = React.memo(({
                                     version="blog"
                                     item={post}
                                     post={post}
-                                    onClick={() => handleBlogClick(post)}
-                                    onSelect={() => handleBlogClick(post)}
+                                    onClick={(b) => handleBlogClick(b || post)}
+                                    onSelect={(b) => handleBlogClick(b || post)}
                                 />
                             ))}
 

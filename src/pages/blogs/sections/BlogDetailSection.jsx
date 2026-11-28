@@ -56,7 +56,11 @@ const BlogDetailSection = React.memo(({
 
     const handleSelectCategory = React.useCallback((catId) => {
         setIsMobileCategoryOpen(false);
-        navigate(`/blog?category=${catId}`);
+        if (catId) {
+            navigate(`/blog?category=${encodeURIComponent(catId)}`);
+        } else {
+            navigate('/blog');
+        }
     }, [navigate]);
 
     const handleShare = React.useCallback((platform) => {

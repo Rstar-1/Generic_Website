@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 
 import Image from '../../common/Image';
 import Button from '../../common/Button';
@@ -545,91 +545,104 @@ export const BlogCard = React.memo(({
 
     if (!blog) return null;
 
-    const slug = slugify(blog?.blogName || blog?.title || blog?.name || '') || String(blog?._id || blog?.id || '');
+    const blogTitle = blog?.blogName || blog?.title || blog?.name || '';
+    const slug = slugify(blogTitle) || blog?.slug || String(blog?._id || blog?.id || 'detail');
+    const detailUrl = `/blog-detail/${slug}`;
 
     const triggerClick = (e) => {
-        if (e) {
-            if (typeof e.preventDefault === 'function') e.preventDefault();
-            if (typeof e.stopPropagation === 'function') e.stopPropagation();
+        if (e && typeof e.stopPropagation === 'function') {
+            e.stopPropagation();
         }
+        let cleanBlog = null;
+        try {
+            cleanBlog = JSON.parse(JSON.stringify(blog));
+        } catch {}
+
         if (typeof handleClick === 'function') {
             try {
                 handleClick(blog);
+                return;
             } catch (err) {
                 console.error('handleClick error:', err);
             }
         }
-        const targetSlug = slugify(blog?.blogName || blog?.title || blog?.name || '') || slug || String(blog?._id || blog?.id || 'detail');
-        if (targetSlug) {
-            let cleanBlog = null;
-            try {
-                cleanBlog = JSON.parse(JSON.stringify(blog));
-            } catch {}
-            try {
-                navigate(`/blog-detail/${targetSlug}`, { state: cleanBlog ? { blog: cleanBlog } : undefined });
-            } catch (navErr) {
-                navigate(`/blog-detail/${targetSlug}`);
-            }
+        try {
+            navigate(detailUrl, { state: cleanBlog ? { blog: cleanBlog } : undefined });
+        } catch {
+            navigate(detailUrl);
         }
     };
 
-    const formattedDate = formatDate(blog.date || blog.createdAt, 'short') || 'Recent';
+    const authorName = blog.createdBy?.fullname || blog.author || blog.creatorName || 'Admin';
+    const formattedDate = formatDate(blog.createdAt || blog.date, 'short') || 'Recent';
+    const commentsCount = Array.isArray(blog.reviews) ? blog.reviews.length : Number(blog.comments || 0);
 
     return (
         <article
             className={`mb-30 pb-30 bordb ${className}`}
-            onClick={triggerClick}
             {...props}
         >
-            <div
+            <Link
+                to={detailUrl}
+                state={blog ? { blog } : undefined}
                 onClick={triggerClick}
-                className={`w-full ${imageHeight} rounded-10 overflow-hidden mb-20 sm-mb-12 cursor-pointer`}
+                className={`block w-full ${imageHeight} rounded-10 overflow-hidden mb-20 sm-mb-12 cursor-pointer`}
                 style={{ aspectRatio: '16 / 9' }}
             >
                 <Image
                     src={resolveImagePath(blog.image)}
-                    alt={blog.blogName || blog.title}
+                    alt={blogTitle}
                     width={800}
                     height={450}
                     aspectRatio="16 / 9"
                     loading="lazy"
                     decoding="async"
-                    className="flex object-cover h-full w-full"
+                    className="flex object-cover h-full w-full hover:scale-105 transition-transform"
                 />
-            </div>
+            </Link>
 
-            <div className="flex items-center gap-12">
+            <div className="flex items-center flex-wrap gap-12">
                 <div className="flex items-center gap-6">
                     <Icon name="Customers" width="14" height="14" stroke="var(--gray)" />
+                    <p className="small-text text-gray font-500">By {authorName}</p>
+                </div>
+                <div className="flex items-center gap-6 ml-10">
+                    <Icon name="Calendar" width="14" height="14" stroke="var(--gray)" />
                     <p className="small-text text-gray font-500">{formattedDate}</p>
                 </div>
                 <div className="flex items-center gap-6 ml-10">
                     <Icon name="WhatsApp" width="14" height="14" stroke="var(--gray)" />
-                    <p className="small-text text-gray font-500">{blog.comments || (blog.reviews?.length ? `${blog.reviews.length} Comments` : '0 Comments')}</p>
+                    <p className="small-text text-gray font-500">{commentsCount} {commentsCount === 1 ? 'Comment' : 'Comments'}</p>
                 </div>
             </div>
 
-            <h2
-                onClick={triggerClick}
-                className="text-dark font-600 head-text uppercase mt-12 sm-mt-6 cursor-pointer line-clamp2 hover:text-primary transition-colors"
-            >
-                {blog.blogName || blog.title || blog.name}
+            <h2 className="text-dark font-600 head-text uppercase mt-12 sm-mt-6 line-clamp2 hover:text-primary transition-colors">
+                <Link
+                    to={detailUrl}
+                    state={blog ? { blog } : undefined}
+                    onClick={triggerClick}
+                    className="cursor-pointer text-inherit"
+                >
+                    {blogTitle}
+                </Link>
             </h2>
 
             <p className="text-gray font-400 para-text line-clamp3 mt-6">
                 {blog.shortDesc || blog.excerpt || blog.description}
             </p>
 
-            <Button
-                text="Read More"
-                version="v2"
-                bg="primary"
-                color="white"
-                icon="ArrowUpRight"
-                iconPosition="right"
-                className="rounded-30 mt-16 cursor-pointer"
-                onClick={triggerClick}
-            />
+            <div className="mt-16">
+                <Button
+                    text="Read More"
+                    version="v2"
+                    bg="primary"
+                    color="white"
+                    icon="ArrowUpRight"
+                    iconPosition="right"
+                    className="rounded-30 cursor-pointer"
+                    onClick={triggerClick}
+                />
+            </div>
         </article>
     );
 });

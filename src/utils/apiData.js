@@ -2,26 +2,16 @@ import headerData from "../data/header.json";
 import footerData from "../data/footer.json";
 import cmsData from "../data/cms.json";
 import rawConfig from "../data/config.json";
-import productsData from "../data/product.json";
-import rawCategoriesData from "../data/productcategory.json";
-import blogData from "../data/blog.json";
-import rawBlogCategoriesData from "../data/blogcategory.json";
 import seoConfig from "../seo/seoConfig";
 import chatbotData from "../data/chatbot.json";
 import supplierData from "../data/supplier.json";
 import filterData from "../data/filter.json";
 import { slugify } from "./slugify";
 
-export const categoriesData = rawCategoriesData.map((c) => ({
-  ...c,
-  slug: slugify(c.name),
-  image: c.image,
-}));
-
-export const blogCategoriesData = rawBlogCategoriesData.map((c) => ({
-  ...c,
-  slug: slugify(c.name),
-}));
+const productsData = [];
+const categoriesData = [];
+const blogData = [];
+const blogCategoriesData = [];
 
 const norm = (arr, extra = {}) =>
   Array.isArray(arr) ? Object.assign([...arr], arr[0], extra) : arr;
@@ -72,9 +62,11 @@ export {
   cmsData,
   productsData,
   productsData as products,
+  categoriesData,
   categoriesData as categories,
   blogData,
   blogData as blogs,
+  blogCategoriesData,
   blogCategoriesData as blogCategories,
   seoConfig as seoData,
   seoConfig as seo,

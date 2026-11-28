@@ -8,9 +8,8 @@ import {
   getCmsData,
   cmsMap
 } from '../../utils';
-import { getBlogsApi, getBlogCategoriesApi } from '../../api';
-import { normalizeBlog } from '../../feature/blogSlice';
-import { normalizeBlogCategory } from '../../feature/blogCategorySlice';
+import { useBlogs, normalizeBlog, getActiveVendorMobile, filterByVendor } from '../../feature/blogSlice';
+import { useBlogCategories, normalizeBlogCategory } from '../../feature/blogCategorySlice';
 
 import BlogSection from './sections/BlogSection';
 import PatchSection from '../home/sections/PatchSection';
@@ -50,35 +49,42 @@ const BREADCRUMBS = [
 
 const Blog = () => {
     const stickyTop = React.useMemo(() => getStickyTop(), []);
-    const [blogs, setBlogs] = React.useState([]);
-    const [categories, setCategories] = React.useState([]);
+    const { blogs: rawBlogs, getBlogs, loading: blogsLoading } = useBlogs();
+    const { categories: rawCategories, allCategories, getAllBlogCategories } = useBlogCategories();
+    const vendorMobile = getActiveVendorMobile();
 
     React.useEffect(() => {
-        let isMounted = true;
-        Promise.allSettled([getBlogsApi(), getBlogCategoriesApi()]).then(([bRes, blogCatRes]) => {
-            if (!isMounted) return;
-            if (bRes.status === 'fulfilled' && bRes.value) {
-                const val = bRes.value;
-                const rawBlogs = val?.data?.blogs || val?.blogs || (Array.isArray(val?.data) ? val.data : (Array.isArray(val) ? val : []));
-                if (Array.isArray(rawBlogs)) {
-                    setBlogs(rawBlogs.map(normalizeBlog));
-                }
+        const params = { limit: 'all', isDeleted: false };
+        if (vendorMobile) params.mobile = vendorMobile;
+        getBlogs(params);
+        getAllBlogCategories(params);
+    }, [getBlogs, getAllBlogCategories, vendorMobile]);
+
+    const categories = React.useMemo(() => {
+        const list = allCategories?.length ? allCategories : rawCategories;
+        if (!Array.isArray(list)) return [];
+        const active = list.filter((c) => c && c.isActive !== false && !c.isDeleted);
+        const mapped = (active.length ? active : list).map(normalizeBlogCategory);
+        return filterByVendor(mapped, vendorMobile);
+    }, [allCategories, rawCategories, vendorMobile]);
+
+    const blogs = React.useMemo(() => {
+        if (!Array.isArray(rawBlogs)) return [];
+        const vendorFiltered = filterByVendor(rawBlogs, vendorMobile);
+        return vendorFiltered.map(normalizeBlog).map((b) => {
+            const matchedCat = categories.find((c) => {
+                const cId = String(c.id || '').toLowerCase();
+                const cMongoId = String(c._id || c.mongoId || '').toLowerCase();
+                const bCat = String(b.categoryId || '').toLowerCase();
+                return (cId && cId === bCat) || (cMongoId && cMongoId === bCat);
+            });
+            if (matchedCat) {
+                const cName = matchedCat.categoryName || matchedCat.name;
+                return { ...b, category: cName, categoryName: cName };
             }
-            if (blogCatRes.status === 'fulfilled' && blogCatRes.value) {
-                const val = blogCatRes.value;
-                const rawCats = Array.isArray(val?.data)
-                    ? val.data
-                    : (val?.data?.categories || val?.categories || (Array.isArray(val) ? val : []));
-                if (Array.isArray(rawCats) && rawCats.length > 0) {
-                    const activeCats = rawCats.filter((c) => c && c.isActive !== false && !c.isDeleted);
-                    setCategories((activeCats.length ? activeCats : rawCats).map(normalizeBlogCategory));
-                }
-            }
+            return b;
         });
-        return () => {
-            isMounted = false;
-        };
-    }, []);
+    }, [rawBlogs, categories, vendorMobile]);
 
     return (
         <>

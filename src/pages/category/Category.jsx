@@ -1,7 +1,6 @@
 import React from 'react';
 
 import Container from '../../components/common/Container';
-
 import Banner from '../../components/layout/generic/Banner';
 import SEO from '../../seo';
 
@@ -10,6 +9,7 @@ import {
   getCmsData,
   cmsMap
 } from '../../utils';
+import { useProductCategories, normalizeProductCategory, getActiveVendorMobile, filterByVendor } from '../../feature/productCategorySlice';
 
 import CatSection from './sections/CatSection';
 import OfferSection from '../home/sections/OfferSection';
@@ -58,6 +58,22 @@ const BREADCRUMBS = [
 ];
 
 const Category = () => {
+    const { categories: rawCategories, allCategories, getAllCategories, loading } = useProductCategories();
+    const vendorMobile = getActiveVendorMobile();
+
+    React.useEffect(() => {
+        const params = { limit: 'all', isDeleted: false };
+        if (vendorMobile) params.mobile = vendorMobile;
+        getAllCategories(params);
+    }, [getAllCategories, vendorMobile]);
+
+    const categoriesList = React.useMemo(() => {
+        const list = allCategories?.length ? allCategories : rawCategories;
+        if (!Array.isArray(list)) return [];
+        const active = list.filter((c) => c && c.isActive !== false && !c.isDeleted).map(normalizeProductCategory);
+        return filterByVendor(active, vendorMobile);
+    }, [allCategories, rawCategories, vendorMobile]);
+
     return (
         <>
             <SEO page="category" breadcrumbs={BREADCRUMBS} />
@@ -69,7 +85,13 @@ const Category = () => {
                 version="1"
             />
             <Container>
-                <CatSection />
+                {loading && categoriesList.length === 0 ? (
+                    <div className="py-80 text-center">
+                        <p className="para-text text-gray">Loading categories...</p>
+                    </div>
+                ) : (
+                    <CatSection items={categoriesList} />
+                )}
             </Container>
             <Container style={{ background: 'var(--forth)' }}>
                 <FeatureSection />

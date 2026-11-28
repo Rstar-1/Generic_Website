@@ -1,11 +1,12 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 
 import Image from '../../../components/common/Image';
 import Fields from '../../../components/forms/Fields';
 import {
   resolveImagePath,
-  getItemSlug
+  getItemSlug,
+  formatDate
 } from '../../../utils';
 import { slugify } from '../../../utils/slugify';
 
@@ -25,18 +26,33 @@ const FilterSection = React.memo(({
 
     const categories = React.useMemo(() => {
         return categoriesList.map((cat) => {
-            const catId = cat.id || cat._id;
+            const catId = String(cat.id || '').trim().toLowerCase();
+            const catMongoId = String(cat._id || cat.mongoId || '').trim().toLowerCase();
             const catName = cat.categoryName || cat.name || 'General';
-            const apiCount = (cat.count !== undefined && cat.count !== null && !isNaN(cat.count)) ? Number(cat.count) : null;
-            const count = apiCount !== null
-                ? apiCount
-                : blogsList.filter(
-                    (b) => b.categoryId === catId ||
-                           String(b.categoryId) === String(catId) ||
-                           b.category?.toLowerCase() === catName.toLowerCase() ||
-                           b.categoryName?.toLowerCase() === catName.toLowerCase()
-                ).length;
-            return { ...cat, id: catId, name: catName, categoryName: catName, count: String(count).padStart(2, '0') };
+            const catNameLower = catName.trim().toLowerCase();
+            const catSlug = slugify(catName);
+
+            const count = blogsList.filter((b) => {
+                const bCatId = String(b.categoryId?._id || b.categoryId?.id || b.categoryId || '').trim().toLowerCase();
+                const bCatName = String(b.categoryName || b.category || '').trim().toLowerCase();
+                const bCatSlug = slugify(b.categoryName || b.category || '');
+
+                return Boolean(
+                    (catId && bCatId === catId) ||
+                    (catMongoId && bCatId === catMongoId) ||
+                    (catNameLower && bCatName === catNameLower) ||
+                    (catSlug && bCatSlug && catSlug === bCatSlug)
+                );
+            }).length;
+
+            return {
+                ...cat,
+                id: cat.id || cat._id,
+                _id: cat._id || cat.id,
+                name: catName,
+                categoryName: catName,
+                count: String(count).padStart(2, '0')
+            };
         });
     }, [categoriesList, blogsList]);
 
@@ -48,19 +64,35 @@ const FilterSection = React.memo(({
     }, [blogsList, excludeBlogId]);
 
     const isCatActive = React.useCallback((cat) => {
-        const catId = cat.id || cat._id;
-        const catName = cat.categoryName || cat.name;
-        return selectedCategory === catId ||
-               String(selectedCategory) === String(catId) ||
-               (catName && String(selectedCategory).toLowerCase() === catName.toLowerCase());
+        if (!selectedCategory) return false;
+        const sel = String(selectedCategory).trim().toLowerCase();
+        const selSlug = slugify(selectedCategory);
+
+        const catId = String(cat.id || '').trim().toLowerCase();
+        const catMongoId = String(cat._id || cat.mongoId || '').trim().toLowerCase();
+        const catName = String(cat.categoryName || cat.name || '').trim().toLowerCase();
+        const catSlug = slugify(cat.categoryName || cat.name || '');
+
+        return Boolean(
+            (catId && sel === catId) ||
+            (catMongoId && sel === catMongoId) ||
+            (catName && sel === catName) ||
+            (catSlug && selSlug && catSlug === selSlug)
+        );
     }, [selectedCategory]);
 
     const handleCategoryClick = React.useCallback((cat) => {
-        const catKey = cat.id || cat._id || cat.categoryName || cat.name;
+        const catKey = cat.name || cat.categoryName || cat.id || cat._id;
+        const active = isCatActive(cat);
+        const nextVal = active ? null : catKey;
         if (onSelectCategory) {
-            onSelectCategory(isCatActive(cat) ? null : catKey);
+            onSelectCategory(nextVal);
         } else {
-            navigate(`/blog?category=${encodeURIComponent(catKey)}`);
+            if (nextVal) {
+                navigate(`/blog?category=${encodeURIComponent(nextVal)}`);
+            } else {
+                navigate('/blog');
+            }
         }
     }, [onSelectCategory, isCatActive, navigate]);
 
@@ -107,7 +139,7 @@ const FilterSection = React.memo(({
                         const active = isCatActive(cat);
                         return (
                             <div
-                                key={cat.id || cat.name}
+                                key={cat.id || cat._id || cat.name}
                                 onClick={() => handleCategoryClick(cat)}
                                 className={`rounded-5 p-15 flex justify-between items-center cursor-pointer transition-colors ${
                                     active ? 'bg-primary text-white' : 'bg-forth text-dark hover:bg-white'
@@ -124,26 +156,32 @@ const FilterSection = React.memo(({
             <div className="mb-25">
                 <h4 className="text-dark mid-text font-600">Recent Posts</h4>
                 <div className="mt-15 grid-cols-1 gap-12">
-                    {recentPosts.map((post) => (
-                        <div
-                            key={post.id || post._id || post.title}
-                            onClick={() => handlePostClick(post)}
-                            className="flex items-center gap-12 mb-10 cursor-pointer"
-                        >
-                            <div className="w-35 h-100px rounded-5 overflow-hidden flex-shrink-0">
-                                <Image
-                                    src={resolveImagePath(post.image)}
-                                    alt={post.title}
-                                    className="w-full h-full object-cover flex"
-                                />
+                    {recentPosts.map((post) => {
+                        const pTitle = post.blogName || post.title || post.name || 'Article';
+                        const pDate = formatDate(post.createdAt || post.date, 'short') || 'Recent';
+                        const pSlug = slugify(pTitle) || post.slug || post.id || post._id || 'detail';
+                        const pDesc = post.shortDesc || post.excerpt || post.description || '';
+                        return (
+                            <div
+                                key={post.id || post._id || pTitle}
+                                onClick={() => handlePostClick(post)}
+                                className="flex items-center gap-12 mb-10 cursor-pointer group"
+                            >
+                                <div className="w-35 h-100px rounded-5 overflow-hidden flex-shrink-0">
+                                    <Image
+                                        src={resolveImagePath(post.image)}
+                                        alt={pTitle}
+                                        className="w-full h-full object-cover flex group-hover:scale-105 transition-transform"
+                                    />
+                                </div>
+                                <div className="w-65">
+                                    <p className="text-primary mini-text font-600 mb-3">{pDate}</p>
+                                    <h5 className="text-dark mid-text font-600 line-clamp1 group-hover:text-primary transition-colors">{pTitle}</h5>
+                                    {pDesc && <p className="text-gray mt-4 small-text font-400 line-clamp2">{pDesc}</p>}
+                                </div>
                             </div>
-                            <div className="w-65">
-                                <p className="text-primary mini-text font-600 mb-3">{post.date}</p>
-                                <h5 className="text-dark mid-text font-600 line-clamp1">{post.title}</h5>
-                                <p className="text-gray mt-4 small-text font-400 line-clamp2">{post.excerpt}</p>
-                            </div>
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
             </div>
         </aside>

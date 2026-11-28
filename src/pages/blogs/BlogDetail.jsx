@@ -11,9 +11,9 @@ import {
   resolveImagePath
 } from '../../utils';
 import { slugify } from '../../utils/slugify';
-import { getBlogsApi, getBlogByIdApi, getBlogCategoriesApi } from '../../api';
-import { normalizeBlog } from '../../feature/blogSlice';
-import { normalizeBlogCategory } from '../../feature/blogCategorySlice';
+import { getBlogByIdApi } from '../../api';
+import { useBlogs, normalizeBlog, getActiveVendorMobile, filterByVendor, matchesVendor } from '../../feature/blogSlice';
+import { useBlogCategories, normalizeBlogCategory } from '../../feature/blogCategorySlice';
 
 import BlogDetailSection from './sections/BlogDetailSection';
 import PatchSection from '../home/sections/PatchSection';
@@ -34,36 +34,43 @@ const BlogDetail = () => {
     const { id } = useParams();
     const [searchParams] = useSearchParams();
 
-    const [blogs, setBlogs] = React.useState([]);
-    const [categories, setCategories] = React.useState([]);
+    const { blogs: rawBlogs, getBlogs } = useBlogs();
+    const { categories: rawCategories, allCategories, getAllBlogCategories } = useBlogCategories();
     const [apiBlog, setApiBlog] = React.useState(null);
+    const vendorMobile = getActiveVendorMobile();
 
     React.useEffect(() => {
-        let isMounted = true;
-        Promise.allSettled([getBlogsApi(), getBlogCategoriesApi()]).then(([bRes, blogCatRes]) => {
-            if (!isMounted) return;
-            if (bRes.status === 'fulfilled' && bRes.value) {
-                const val = bRes.value;
-                const rawBlogs = val?.data?.blogs || val?.blogs || (Array.isArray(val?.data) ? val.data : (Array.isArray(val) ? val : []));
-                if (Array.isArray(rawBlogs)) {
-                    setBlogs(rawBlogs.map(normalizeBlog));
-                }
+        const params = { limit: 'all', isDeleted: false };
+        if (vendorMobile) params.mobile = vendorMobile;
+        getBlogs(params);
+        getAllBlogCategories(params);
+    }, [getBlogs, getAllBlogCategories, vendorMobile]);
+
+    const categories = React.useMemo(() => {
+        const list = allCategories?.length ? allCategories : rawCategories;
+        if (!Array.isArray(list)) return [];
+        const filtered = filterByVendor(list, vendorMobile);
+        const active = filtered.filter((c) => c && c.isActive !== false && !c.isDeleted);
+        return (active.length ? active : filtered).map(normalizeBlogCategory);
+    }, [allCategories, rawCategories, vendorMobile]);
+
+    const blogs = React.useMemo(() => {
+        if (!Array.isArray(rawBlogs)) return [];
+        const filtered = filterByVendor(rawBlogs, vendorMobile);
+        return filtered.map(normalizeBlog).map((b) => {
+            const matchedCat = categories.find((c) => {
+                const cId = String(c.id || '').toLowerCase();
+                const cMongoId = String(c._id || c.mongoId || '').toLowerCase();
+                const bCat = String(b.categoryId || '').toLowerCase();
+                return (cId && cId === bCat) || (cMongoId && cMongoId === bCat);
+            });
+            if (matchedCat) {
+                const cName = matchedCat.categoryName || matchedCat.name;
+                return { ...b, category: cName, categoryName: cName };
             }
-            if (blogCatRes.status === 'fulfilled' && blogCatRes.value) {
-                const val = blogCatRes.value;
-                const rawCats = Array.isArray(val?.data)
-                    ? val.data
-                    : (val?.data?.categories || val?.categories || (Array.isArray(val) ? val : []));
-                if (Array.isArray(rawCats) && rawCats.length > 0) {
-                    const activeCats = rawCats.filter((c) => c && c.isActive !== false && !c.isDeleted);
-                    setCategories((activeCats.length ? activeCats : rawCats).map(normalizeBlogCategory));
-                }
-            }
+            return b;
         });
-        return () => {
-            isMounted = false;
-        };
-    }, []);
+    }, [rawBlogs, categories, vendorMobile]);
 
     const targetId = id || searchParams.get('id') || searchParams.get('slug');
 
@@ -76,7 +83,8 @@ const BlogDetail = () => {
     }, [targetId, blogs]);
 
     React.useEffect(() => {
-        const lookupId = matchedBlog?._id || matchedBlog?.id || targetId;
+        const isDbId = (val) => typeof val === 'string' && (/^[0-9a-fA-F]{24}$/.test(val) || /^BLOG-\d+$/i.test(val));
+        const lookupId = matchedBlog?._id || matchedBlog?.id || (isDbId(targetId) ? targetId : null);
         if (!lookupId) return;
         let isMounted = true;
         getBlogByIdApi(lookupId)
@@ -84,14 +92,17 @@ const BlogDetail = () => {
                 if (!isMounted || !res) return;
                 const rawItem = res?.data?.blog || (res?.data && !Array.isArray(res.data) ? res.data : (Array.isArray(res?.data) ? res.data[0] : res));
                 if (rawItem && (rawItem._id || rawItem.id || rawItem.title || rawItem.blogName)) {
-                    setApiBlog(normalizeBlog(rawItem));
+                    const norm = normalizeBlog(rawItem);
+                    if (matchesVendor(norm, vendorMobile)) {
+                        setApiBlog(norm);
+                    }
                 }
             })
             .catch(() => {});
         return () => {
             isMounted = false;
         };
-    }, [targetId, matchedBlog?._id, matchedBlog?.id]);
+    }, [targetId, matchedBlog?._id, matchedBlog?.id, vendorMobile]);
 
     const currentBlog = React.useMemo(() => {
         if (apiBlog) return apiBlog;

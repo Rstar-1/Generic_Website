@@ -1,6 +1,6 @@
-import React from 'react';
-import { useDispatch, useSelector } from 'react-redux';
-import { createSlice } from '@reduxjs/toolkit';
+import React from "react";
+import { useDispatch, useSelector } from "react-redux";
+import { createSlice } from "@reduxjs/toolkit";
 
 const initialState = {
   cartItems: [],
@@ -8,15 +8,15 @@ const initialState = {
 };
 
 const parsePrice = (price) => {
-  if (typeof price === 'number') return price;
-  if (typeof price === 'string') {
-    return parseFloat(price.replace(/[^0-9.]/g, '')) || 0;
+  if (typeof price === "number") return price;
+  if (typeof price === "string") {
+    return parseFloat(price.replace(/[^0-9.]/g, "")) || 0;
   }
   return 0;
 };
 
 export const cartSlice = createSlice({
-  name: 'cart',
+  name: "cart",
   initialState,
   reducers: {
     addToCart: (state, action) => {
@@ -25,7 +25,9 @@ export const cartSlice = createSlice({
       const quantity = Math.max(1, Number(product.quantity) || 1);
 
       const existingItem = state.cartItems.find(
-        (item) => item.id === product.id && (!product.color || item.color === product.color)
+        (item) =>
+          item.id === product.id &&
+          (!product.color || item.color === product.color),
       );
 
       if (existingItem) {
@@ -33,8 +35,8 @@ export const cartSlice = createSlice({
       } else {
         state.cartItems.push({
           id: product.id || Date.now(),
-          name: product.name || product.title || 'Product',
-          category: product.category || 'Standard',
+          name: product.name || product.title || "Product",
+          category: product.category || "Standard",
           price,
           priceFormatted: product.priceFormatted || `$${price.toFixed(2)}`,
           quantity,
@@ -46,7 +48,9 @@ export const cartSlice = createSlice({
     },
 
     removeFromCart: (state, action) => {
-      state.cartItems = state.cartItems.filter((item) => item.id !== action.payload);
+      state.cartItems = state.cartItems.filter(
+        (item) => item.id !== action.payload,
+      );
     },
 
     updateQuantity: (state, action) => {
@@ -84,9 +88,15 @@ export const {
 export const selectCartItems = (state) => state.cart?.cartItems || [];
 export const selectIsCartOpen = (state) => Boolean(state.cart?.isCartOpen);
 export const selectCartQty = (state) =>
-  (state.cart?.cartItems || []).reduce((total, item) => total + item.quantity, 0);
+  (state.cart?.cartItems || []).reduce(
+    (total, item) => total + item.quantity,
+    0,
+  );
 export const selectCartSubtotal = (state) =>
-  (state.cart?.cartItems || []).reduce((total, item) => total + item.price * item.quantity, 0);
+  (state.cart?.cartItems || []).reduce(
+    (total, item) => total + item.price * item.quantity,
+    0,
+  );
 
 // Unified useCart Hook
 export const useCart = () => {
@@ -96,12 +106,30 @@ export const useCart = () => {
   const subtotal = useSelector(selectCartSubtotal);
   const isCartOpen = useSelector(selectIsCartOpen);
 
-  const addToCart = React.useCallback((product) => dispatch(addToCartAction(product)), [dispatch]);
-  const removeFromCart = React.useCallback((id) => dispatch(removeFromCartAction(id)), [dispatch]);
-  const updateQuantity = React.useCallback((id, quantity) => dispatch(updateQuantityAction({ id, quantity })), [dispatch]);
-  const setIsCartOpen = React.useCallback((isOpen) => dispatch(setIsCartOpenAction(isOpen)), [dispatch]);
-  const toggleCart = React.useCallback(() => dispatch(toggleCartAction()), [dispatch]);
-  const clearCart = React.useCallback(() => dispatch(clearCartAction()), [dispatch]);
+  const addToCart = React.useCallback(
+    (product) => dispatch(addToCartAction(product)),
+    [dispatch],
+  );
+  const removeFromCart = React.useCallback(
+    (id) => dispatch(removeFromCartAction(id)),
+    [dispatch],
+  );
+  const updateQuantity = React.useCallback(
+    (id, quantity) => dispatch(updateQuantityAction({ id, quantity })),
+    [dispatch],
+  );
+  const setIsCartOpen = React.useCallback(
+    (isOpen) => dispatch(setIsCartOpenAction(isOpen)),
+    [dispatch],
+  );
+  const toggleCart = React.useCallback(
+    () => dispatch(toggleCartAction()),
+    [dispatch],
+  );
+  const clearCart = React.useCallback(
+    () => dispatch(clearCartAction()),
+    [dispatch],
+  );
 
   return {
     cartItems,

@@ -1,6 +1,13 @@
 import React from "react";
-import { useDispatch, useSelector } from "react-redux";
-import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
+import { createAsyncThunk } from "@reduxjs/toolkit";
+import {
+  createEntitySlice,
+  normalizeCreator,
+  normalizeVendor,
+  getActiveVendorMobile,
+  filterByVendor,
+  matchesVendor,
+} from "./sliceHelper.js";
 import {
   getProductsApi,
   getProductByIdApi,
@@ -10,7 +17,30 @@ import {
   bulkDeleteProductsApi,
   addProductReviewApi,
   deleteProductReviewApi,
-} from "../api/productApi.js";
+  productApi,
+  useGetProductsQuery,
+  useLazyGetProductsQuery,
+  useGetProductByIdQuery,
+  useCreateProductMutation,
+  useUpdateProductMutation,
+  useDeleteProductMutation,
+  useBulkDeleteProductsMutation,
+  useAddProductReviewMutation,
+  useDeleteProductReviewMutation,
+} from "../api/endpoints/productApi.js";
+
+export {
+  productApi,
+  useGetProductsQuery,
+  useLazyGetProductsQuery,
+  useGetProductByIdQuery,
+  useCreateProductMutation,
+  useUpdateProductMutation,
+  useDeleteProductMutation,
+  useBulkDeleteProductsMutation,
+  useAddProductReviewMutation,
+  useDeleteProductReviewMutation,
+};
 
 export const normalizeProduct = (p) => {
   if (!p || typeof p !== "object") return p;
@@ -18,103 +48,76 @@ export const normalizeProduct = (p) => {
   const productName = p.productName || p.title || p.name || "";
   const categoryObj =
     typeof p.categoryId === "object" && p.categoryId !== null ? p.categoryId : {};
-  const categoryName =
+  let categoryName =
     categoryObj.categoryName ||
     categoryObj.name ||
-    (typeof p.category === "string"
+    (typeof p.category === "string" && !p.category.match(/^[0-9a-fA-F]{24}$/)
       ? p.category
-      : typeof p.categoryId === "string"
+      : "");
+
+  if (!categoryName) {
+    const rawCatId = String(p.categoryId?._id || p.categoryId || "");
+    if (rawCatId) {
+      try {
+        const rawCached = localStorage.getItem("cachedProductCategories");
+        if (rawCached) {
+          const list = JSON.parse(rawCached);
+          const found = list.find((c) => String(c._id) === rawCatId || String(c.id) === rawCatId);
+          if (found) categoryName = found.categoryName || found.name || "";
+        }
+      } catch {}
+    }
+  }
+
+  if (!categoryName) {
+    categoryName = typeof p.category === "string" && !p.category.match(/^[0-9a-fA-F]{24}$/)
+      ? p.category
+      : (typeof p.categoryId === "string" && !p.categoryId.match(/^[0-9a-fA-F]{24}$/)
       ? p.categoryId
       : "General");
-
-  const createdByObj =
-    typeof p.createdBy === "object" && p.createdBy !== null ? p.createdBy : {};
-  const creatorName =
-    createdByObj.fullname ||
-    createdByObj.name ||
-    (typeof p.createdby === "string" ? p.createdby : "") ||
-    (typeof p.createdBy === "string" && !p.createdBy.match(/^[0-9a-fA-F]{24}$/)
-      ? p.createdBy
-      : "") ||
-    "Admin";
-
-  const creatorMobile =
-    createdByObj.mobile ||
-    createdByObj.phone ||
-    createdByObj.email ||
-    "";
-  const creatorAvatar = createdByObj.image || createdByObj.avatar || "";
-
-  const createdbyData = {
-    fullname: creatorName,
-    name: creatorName,
-    mobile: creatorMobile || createdByObj.email || "—",
-    phone: creatorMobile || createdByObj.email || "—",
-    email: createdByObj.email || "",
-    avatar: creatorAvatar,
-    image: creatorAvatar,
-    toString() {
-      return creatorName;
-    },
-    valueOf() {
-      return creatorName;
-    },
-  };
-
-  const priceVal = Number(p.price ?? 0);
-  const currencySymbol =
-    p.currency === "USD"
-      ? "$"
-      : p.currency === "INR" || !p.currency
-      ? "₹"
-      : p.currency;
-  const priceFormatted = `${currencySymbol}${priceVal.toLocaleString("en-IN")}`;
-  const totalStock = Number(p.totalStock ?? p.stock ?? 0);
-
-  let avgRating = 4.5;
-  if (Array.isArray(p.reviews) && p.reviews.length > 0) {
-    const sum = p.reviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0);
-    avgRating = Number((sum / p.reviews.length).toFixed(1));
-  } else if (p.rating !== undefined) {
-    avgRating = Number(p.rating) || 4.5;
   }
+
+  const createdby = normalizeCreator(p.createdBy, p.createdby);
+  const vendorBy = normalizeVendor(p.vendorBy, p.VendorBy);
+
+  const mainImage = Array.isArray(p.image)
+    ? (p.image[0] || "")
+    : (typeof p.image === "string" ? p.image : "");
+  const gallery = Array.isArray(p.images)
+    ? p.images
+    : Array.isArray(p.image)
+    ? p.image
+    : (p.image ? [p.image] : []);
+  const resolvedImage = mainImage || (gallery[0] || "");
 
   return {
     ...p,
-    _id: p._id || id,
+    _id: id,
     id,
     productName,
-    name: productName,
     title: productName,
-    sku: p.sku || id || `SKU-${String(id).slice(-4).toUpperCase()}`,
+    name: productName,
+    categoryId: categoryObj._id || p.categoryId || "",
     category: categoryName,
-    categoryId: categoryObj._id || p.categoryId,
     categoryName,
-    price: priceFormatted,
-    rawPrice: priceVal,
-    priceFormatted,
-    currency: p.currency || "INR",
-    unit: p.unit || "Pcs",
-    totalStock,
-    stock: totalStock,
-    inStock: Boolean(p.stockStatus !== undefined ? p.stockStatus : totalStock > 0),
-    stockStatus: Boolean(p.stockStatus !== undefined ? p.stockStatus : totalStock > 0),
-    status:
-      p.stockStatus !== false && totalStock > 0 ? "In Stock" : "Out of Stock",
-    rating: avgRating,
-    image: p.image || (Array.isArray(p.images) && p.images[0]) || "",
-    images: Array.isArray(p.images) ? p.images : [],
-    badges: Array.isArray(p.badges) ? p.badges : [],
-    specifications: Array.isArray(p.specifications) ? p.specifications : [],
+    description: p.description || "",
+    specification: p.specification || "",
+    price: Number(p.price || 0),
+    mrp: Number(p.mrp || 0),
+    stock: Number(p.totalStock ?? p.stock ?? 0),
+    totalStock: Number(p.totalStock ?? p.stock ?? 0),
+    sku: p.sku || "",
+    image: resolvedImage,
+    images: gallery,
+    ratings: Number(p.ratings || p.rating || 0),
     reviews: Array.isArray(p.reviews) ? p.reviews : [],
-    isTrending: Boolean(p.isTrending),
-    severity: p.severity || "pending",
-    createdBy: createdByObj._id ? createdByObj : p.createdBy,
-    createdby: createdbyData,
-    creatorName,
-    createdByName: creatorName,
-    creatorMobile,
-    creatorAvatar,
+    tags: Array.isArray(p.tags) ? p.tags : [],
+    createdby,
+    createdBy: createdby,
+    vendorBy,
+    VendorBy: vendorBy,
+    vendorMobile: vendorBy?.mobile || p.vendorMobile || "",
+    creatorMobile: createdby?.mobile || p.creatorMobile || "",
     isActive: p.isActive !== undefined ? Boolean(p.isActive) : true,
     status: p.isActive === false ? "Inactive" : "Active",
     isDeleted: Boolean(p.isDeleted),
@@ -122,118 +125,6 @@ export const normalizeProduct = (p) => {
     updatedAt: p.updatedAt?.$date || p.updatedAt || new Date().toISOString(),
   };
 };
-
-// Async Thunks
-export const fetchProducts = createAsyncThunk(
-  "products/fetchProducts",
-  async (params = {}, { rejectWithValue }) => {
-    try {
-      const res = await getProductsApi(params);
-      const payload = res?.data !== undefined ? res.data : res;
-
-      let list = [];
-      let total = 0;
-      let page = Number(params.page) || 1;
-      let limit = Number(params.limit) || 10;
-      let totalPages = 1;
-
-      if (Array.isArray(payload)) {
-        list = payload;
-        total = payload.length;
-        totalPages = Math.ceil(total / limit) || 1;
-      } else if (payload && typeof payload === "object") {
-        list = Array.isArray(payload.products) ? payload.products : [];
-        total = Number(payload.total ?? payload.pagination?.total ?? list.length);
-        page = Number(payload.page ?? payload.pagination?.page ?? page);
-        limit = Number(payload.limit ?? payload.pagination?.limit ?? limit);
-        totalPages = Number(
-          payload.totalPages ??
-            payload.pagination?.totalPages ??
-            (Math.ceil(total / limit) || 1)
-        );
-      }
-
-      return {
-        products: list.map(normalizeProduct),
-        total,
-        page,
-        limit,
-        totalPages,
-        pagination: { total, page, limit, totalPages },
-      };
-    } catch (err) {
-      if (err?.isCanceled || err?.name === "CanceledError") {
-        return rejectWithValue({ isCanceled: true });
-      }
-      return rejectWithValue(err.message || "Failed to fetch products");
-    }
-  }
-);
-
-export const fetchProductById = createAsyncThunk(
-  "products/fetchProductById",
-  async (id, { rejectWithValue }) => {
-    try {
-      const res = await getProductByIdApi(id);
-      return normalizeProduct(res?.data !== undefined ? res.data : res);
-    } catch (err) {
-      return rejectWithValue(err.message || "Failed to fetch product");
-    }
-  }
-);
-
-export const createProduct = createAsyncThunk(
-  "products/createProduct",
-  async (data, { rejectWithValue }) => {
-    try {
-      const res = await createProductApi(data);
-      return normalizeProduct(res?.data !== undefined ? res.data : res);
-    } catch (err) {
-      return rejectWithValue(err.message || "Failed to create product");
-    }
-  }
-);
-
-export const updateProduct = createAsyncThunk(
-  "products/updateProduct",
-  async ({ id, data }, { rejectWithValue }) => {
-    try {
-      const res = await updateProductApi(id, data);
-      return normalizeProduct(res?.data !== undefined ? res.data : res);
-    } catch (err) {
-      return rejectWithValue(err.message || "Failed to update product");
-    }
-  }
-);
-
-export const deleteProduct = createAsyncThunk(
-  "products/deleteProduct",
-  async (id, { rejectWithValue }) => {
-    try {
-      await deleteProductApi(id);
-      return id;
-    } catch (err) {
-      return rejectWithValue(err.message || "Failed to delete product");
-    }
-  }
-);
-
-export const bulkDeleteProducts = createAsyncThunk(
-  "products/bulkDeleteProducts",
-  async (data, { rejectWithValue }) => {
-    try {
-      const res = await bulkDeleteProductsApi(data);
-      const ids = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.ids)
-        ? data.ids
-        : data?.productIds || [];
-      return { ids, res };
-    } catch (err) {
-      return rejectWithValue(err.message || "Failed to bulk delete products");
-    }
-  }
-);
 
 export const addProductReview = createAsyncThunk(
   "products/addProductReview",
@@ -263,265 +154,74 @@ export const deleteProductReview = createAsyncThunk(
   }
 );
 
-const initialState = {
-  products: [],
-  currentProduct: null,
-  total: 0,
-  page: 1,
-  limit: 10,
-  totalPages: 1,
-  pagination: null,
-  loading: false,
-  error: null,
-};
-
-export const productSlice = createSlice({
+const entity = createEntitySlice({
   name: "products",
-  initialState,
-  reducers: {
-    clearProductError: (state) => {
-      state.error = null;
-    },
-    setCurrentProduct: (state, action) => {
-      state.currentProduct = action.payload;
-    },
-    setProductsDirectly: (state, action) => {
-      state.products = Array.isArray(action.payload)
-        ? action.payload.map(normalizeProduct)
-        : [];
-    },
+  itemKey: "products",
+  singular: "product",
+  plural: "products",
+  api: {
+    getAll: getProductsApi,
+    getById: getProductByIdApi,
+    create: createProductApi,
+    update: updateProductApi,
+    delete: deleteProductApi,
+    bulkDelete: bulkDeleteProductsApi,
   },
+  normalizer: normalizeProduct,
   extraReducers: (builder) => {
     builder
-      // Fetch
-      .addCase(fetchProducts.pending, (state, action) => {
-        state.loading = true;
-        state.error = null;
-        state.currentRequestId = action.meta.requestId;
-      })
-      .addCase(fetchProducts.fulfilled, (state, action) => {
-        if (state.currentRequestId === action.meta.requestId) {
-          state.loading = false;
-          state.products = action.payload.products;
-          state.total = action.payload.total;
-          state.page = action.payload.page;
-          state.limit = action.payload.limit;
-          state.totalPages = action.payload.totalPages;
-          state.pagination = action.payload.pagination;
-        }
-      })
-      .addCase(fetchProducts.rejected, (state, action) => {
-        if (state.currentRequestId === action.meta.requestId) {
-          state.loading = false;
-          if (!action.payload?.isCanceled) {
-            state.error = action.payload;
-          }
-        }
-      })
-
-      // Create
-      .addCase(createProduct.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(createProduct.fulfilled, (state, action) => {
-        state.loading = false;
-        const newProd = action.payload;
-        const idx = state.products.findIndex(
-          (p) => p.id === newProd.id || (newProd._id && p._id === newProd._id)
-        );
-        if (idx !== -1) {
-          state.products[idx] = newProd;
-        } else {
-          state.products.unshift(newProd);
-          state.total += 1;
-        }
-      })
-      .addCase(createProduct.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
-      })
-
-      // Update
-      .addCase(updateProduct.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(updateProduct.fulfilled, (state, action) => {
-        state.loading = false;
-        const updated = action.payload;
-        const idx = state.products.findIndex(
-          (p) => p.id === updated.id || (updated._id && p._id === updated._id)
-        );
-        if (idx !== -1) state.products[idx] = updated;
-        if (
-          state.currentProduct &&
-          (state.currentProduct.id === updated.id ||
-            state.currentProduct._id === updated._id)
-        ) {
-          state.currentProduct = updated;
-        }
-      })
-      .addCase(updateProduct.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
-      })
-
-      // Delete
-      .addCase(deleteProduct.fulfilled, (state, action) => {
-        const id = action.payload;
-        const idx = state.products.findIndex(
-          (p) => p.id === id || p._id === id
-        );
-        if (idx !== -1) {
-          if (state.products[idx].isDeleted) {
-            state.products.splice(idx, 1);
-            state.total = Math.max(0, state.total - 1);
-          } else {
-            state.products[idx].isDeleted = true;
-          }
-        }
-      })
-
-      // Bulk Delete
-      .addCase(bulkDeleteProducts.fulfilled, (state, action) => {
-        const idSet = new Set(action.payload.ids.map(String));
-        state.products = state.products
-          .filter(
-            (p) =>
-              !(
-                p.isDeleted &&
-                (idSet.has(String(p.id)) || idSet.has(String(p._id)))
-              )
-          )
-          .map((p) =>
-            idSet.has(String(p.id)) || idSet.has(String(p._id))
-              ? { ...p, isDeleted: true }
-              : p
-          );
-      })
-
-      // Review
       .addCase(addProductReview.fulfilled, (state, action) => {
-        const updated = action.payload.product;
-        const idx = state.products.findIndex(
-          (p) => p.id === updated.id || (updated._id && p._id === updated._id)
-        );
-        if (idx !== -1) state.products[idx] = updated;
+        const { id, product } = action.payload;
+        const idx = state.products.findIndex((p) => p.id === id || p._id === id);
+        if (idx !== -1) state.products[idx] = product;
+        if (state.currentItem && (state.currentItem.id === id || state.currentItem._id === id)) {
+          state.currentItem = product;
+        }
       })
       .addCase(deleteProductReview.fulfilled, (state, action) => {
-        const { productId, reviewId, product: updated } = action.payload;
-        const idx = state.products.findIndex(
-          (p) =>
-            p.id === productId ||
-            (productId && p._id === productId) ||
-            (updated && (p.id === updated.id || (updated._id && p._id === updated._id)))
-        );
-        if (idx !== -1) {
-          if (updated && Array.isArray(updated.reviews)) {
-            state.products[idx] = updated;
-          } else {
-            state.products[idx].reviews = (state.products[idx].reviews || []).filter(
-              (r) => String(r.id) !== String(reviewId) && String(r._id) !== String(reviewId)
-            );
-          }
+        const { productId, product } = action.payload;
+        const idx = state.products.findIndex((p) => p.id === productId || p._id === productId);
+        if (idx !== -1) state.products[idx] = product;
+        if (state.currentItem && (state.currentItem.id === productId || state.currentItem._id === productId)) {
+          state.currentItem = product;
         }
       });
   },
+  customHookMethods: {
+    addReview: (dispatch) => (id, data) => dispatch(addProductReview({ id, data })),
+    removeReview: (dispatch) => (productId, reviewId) => dispatch(deleteProductReview({ productId, reviewId })),
+    deleteReview: (dispatch) => (productId, reviewId) => dispatch(deleteProductReview({ productId, reviewId })),
+  },
 });
+
+export const {
+  fetchProducts,
+  fetchProductById,
+  createProduct,
+  updateProduct,
+  deleteProduct,
+  bulkDeleteProducts,
+} = entity.thunks;
 
 export const {
   clearProductError,
   setCurrentProduct,
   setProductsDirectly,
-} = productSlice.actions;
+} = entity.actions;
 
-// Selectors
-export const selectProducts = (state) => state.products?.products || [];
-export const selectProductsLoading = (state) => Boolean(state.products?.loading);
-export const selectProductsError = (state) => state.products?.error || null;
-export const selectProductsTotal = (state) => state.products?.total || 0;
-export const selectProductsPage = (state) => state.products?.page || 1;
-export const selectProductsLimit = (state) => state.products?.limit || 10;
-export const selectProductsTotalPages = (state) => state.products?.totalPages || 1;
-export const selectProductsPagination = (state) => state.products?.pagination || null;
+export const {
+  selectProducts,
+  selectProductsLoading,
+  selectProductsError,
+  selectProductsTotal,
+  selectProductsPage,
+  selectProductsLimit,
+  selectProductsTotalPages,
+  selectProductsPagination,
+  selectCurrentProduct,
+} = entity.selectors;
 
-// Unified useProducts Hook
-export const useProducts = () => {
-  const dispatch = useDispatch();
-  const products = useSelector(selectProducts);
-  const loading = useSelector(selectProductsLoading);
-  const error = useSelector(selectProductsError);
-  const total = useSelector(selectProductsTotal);
-  const page = useSelector(selectProductsPage);
-  const limit = useSelector(selectProductsLimit);
-  const totalPages = useSelector(selectProductsTotalPages);
-  const pagination = useSelector(selectProductsPagination);
-
-  return {
-    products,
-    loading,
-    error,
-    total,
-    page,
-    limit,
-    totalPages,
-    pagination,
-    getProducts: React.useCallback(
-      (params) => dispatch(fetchProducts(params)),
-      [dispatch]
-    ),
-    fetchProducts: React.useCallback(
-      (params) => dispatch(fetchProducts(params)),
-      [dispatch]
-    ),
-    addProduct: React.useCallback(
-      (data) => dispatch(createProduct(data)),
-      [dispatch]
-    ),
-    createProduct: React.useCallback(
-      (data) => dispatch(createProduct(data)),
-      [dispatch]
-    ),
-    editProduct: React.useCallback(
-      (id, data) => dispatch(updateProduct({ id, data })),
-      [dispatch]
-    ),
-    updateProduct: React.useCallback(
-      (id, data) => dispatch(updateProduct({ id, data })),
-      [dispatch]
-    ),
-    removeProduct: React.useCallback(
-      (id) => dispatch(deleteProduct(id)),
-      [dispatch]
-    ),
-    deleteProduct: React.useCallback(
-      (id) => dispatch(deleteProduct(id)),
-      [dispatch]
-    ),
-    bulkRemoveProducts: React.useCallback(
-      (data) => dispatch(bulkDeleteProducts(data)),
-      [dispatch]
-    ),
-    bulkDeleteProducts: React.useCallback(
-      (data) => dispatch(bulkDeleteProducts(data)),
-      [dispatch]
-    ),
-    addReview: React.useCallback(
-      (id, data) => dispatch(addProductReview({ id, data })),
-      [dispatch]
-    ),
-    removeReview: React.useCallback(
-      (productId, reviewId) => dispatch(deleteProductReview({ productId, reviewId })),
-      [dispatch]
-    ),
-    deleteReview: React.useCallback(
-      (productId, reviewId) => dispatch(deleteProductReview({ productId, reviewId })),
-      [dispatch]
-    ),
-    dispatch,
-  };
-};
-
-export default productSlice.reducer;
-
+export const productSlice = entity.slice;
+export const useProducts = entity.useHook;
+export { getActiveVendorMobile, filterByVendor, matchesVendor };
+export default entity.reducer;

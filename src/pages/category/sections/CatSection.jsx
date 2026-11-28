@@ -4,12 +4,11 @@ import { useNavigate } from 'react-router-dom';
 import Icon from '../../../components/common/Icon';
 import Image from '../../../components/common/Image';
 import {
-  categoriesData,
   resolveImagePath,
   navigateToCategory
 } from '../../../utils';
 
-const CatSection = React.memo(({ items = categoriesData }) => {
+const CatSection = React.memo(({ items = [] }) => {
     const navigate = useNavigate();
 
     const handleCategoryClick = React.useCallback((cat) => {
@@ -36,7 +35,7 @@ const CatSection = React.memo(({ items = categoriesData }) => {
             <div className="grid-cols-3 sm-grid-cols-1" style={{ gap: '20px' }}>
                 {items?.map((cat, idx) => (
                     <div
-                        key={`${cat.id}-${idx}`}
+                        key={`${cat.id || cat._id || idx}-${idx}`}
                         className="category-card bg-forth rounded-5 overflow-hidden flex cursor-pointer relative"
                         onClick={() => handleCategoryClick(cat)}
                     >
@@ -48,7 +47,7 @@ const CatSection = React.memo(({ items = categoriesData }) => {
                                 >
                                     <Icon name={cat.iconName || 'Layers'} width="22" height="22" stroke={cat.accentColor || '#2563EB'} />
                                 </div>
-                                <h3 className="mid-text text-dark font-600 pt-8">{cat.name}</h3>
+                                <h3 className="mid-text text-dark font-600 pt-8">{cat.name || cat.title || cat.categoryName}</h3>
                                 <p className="text-gray mini-text line-clamp3 mt-4">
                                     {cat.description}
                                 </p>
@@ -61,7 +60,7 @@ const CatSection = React.memo(({ items = categoriesData }) => {
                         <div className="card-image-right w-50 sm-w-40 relative overflow-hidden rounded-5 h-200">
                             <Image
                                 src={resolveImagePath(cat.image)}
-                                alt={cat.name}
+                                alt={cat.name || cat.title || cat.categoryName}
                                 className="card-image-element w-full h-full object-cover flex"
                                 loading="lazy"
                             />

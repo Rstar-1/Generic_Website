@@ -1,18 +1,66 @@
-import React from "react";
-import { useDispatch, useSelector } from "react-redux";
-import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
+import { createAsyncThunk } from "@reduxjs/toolkit";
+import { createEntitySlice } from "./sliceHelper.js";
 import {
   getUsersApi,
   getUserByIdApi,
   updateUserApi,
   deleteUserApi,
-} from "../api/userApi.js";
+  bulkDeleteUsersApi,
+  userApi,
+  useGetUsersQuery,
+  useLazyGetUsersQuery,
+  useGetUserProfileQuery,
+  useGetUserByIdQuery,
+  useUpdateProfileMutation,
+  useUpdateUserMutation,
+  useDeleteUserMutation,
+  useBulkDeleteUsersMutation,
+  resetPasswordApi,
+  useResetPasswordMutation,
+} from "../api/endpoints/userApi.js";
+
+export {
+  userApi,
+  useGetUsersQuery,
+  useLazyGetUsersQuery,
+  useGetUserProfileQuery,
+  useGetUserByIdQuery,
+  useUpdateProfileMutation,
+  useUpdateUserMutation,
+  useDeleteUserMutation,
+  useBulkDeleteUsersMutation,
+  resetPasswordApi,
+  useResetPasswordMutation,
+};
 
 export const normalizeUser = (u) => {
   if (!u || typeof u !== "object") return u;
   const roleName = u.roleId?.rolename || u.role || "customer";
   const id = u.id || (u._id?.$oid ? u._id.$oid : u._id) || "";
   const name = u.fullname || u.name || "User";
+  const normalizedImg = u.image || u.avatar || "";
+
+  // Cache user for cross-referencing creator columns across overview & category pages
+  try {
+    const raw = typeof window !== "undefined" && localStorage.getItem("cachedUsers");
+    const list = raw ? JSON.parse(raw) : [];
+    const uId = u._id || id;
+    const idx = list.findIndex((x) => x._id === uId || x.id === id);
+    const minUser = {
+      _id: uId,
+      id,
+      fullname: name,
+      name,
+      mobile: u.mobile || "",
+      email: u.email || "",
+      role: String(roleName).toLowerCase(),
+      image: normalizedImg,
+      avatar: normalizedImg,
+    };
+    if (idx >= 0) list[idx] = { ...list[idx], ...minUser };
+    else list.push(minUser);
+    localStorage.setItem("cachedUsers", JSON.stringify(list));
+  } catch {}
 
   return {
     ...u,
@@ -26,8 +74,8 @@ export const normalizeUser = (u) => {
     rolename: roleName,
     roleId: u.roleId?._id || u.roleId || null,
     roleObj: typeof u.roleId === "object" ? u.roleId : null,
-    image: u.image || u.avatar || "",
-    avatar: u.avatar || u.image || "",
+    image: normalizedImg,
+    avatar: normalizedImg,
     address: Array.isArray(u.address) ? u.address : [],
     loginAttempts: u.loginAttempts !== undefined && u.loginAttempts !== null ? Number(u.loginAttempts) : 0,
     isOtpVerified: Boolean(u.isOtpVerified),
@@ -43,202 +91,64 @@ export const normalizeUser = (u) => {
   };
 };
 
-export const fetchUsers = createAsyncThunk(
-  "users/fetchUsers",
-  async (params = {}, { rejectWithValue }) => {
+export const resetPasswordThunk = createAsyncThunk(
+  "users/resetPassword",
+  async (payload, { rejectWithValue }) => {
     try {
-      const res = await getUsersApi(params);
-      const payload = res?.data !== undefined ? res.data : res;
-
-      let list = [];
-      let total = 0;
-      let page = Number(params.page) || 1;
-      let limit = Number(params.limit) || 20;
-      let totalPages = 1;
-
-      if (Array.isArray(payload)) {
-        list = payload;
-        total = payload.length;
-        totalPages = Math.ceil(total / limit) || 1;
-      } else if (payload && typeof payload === "object") {
-        list = Array.isArray(payload.users) ? payload.users : [];
-        total = Number(payload.pagination?.total ?? payload.total ?? list.length);
-        page = Number(payload.pagination?.page ?? payload.page ?? page);
-        limit = Number(payload.pagination?.limit ?? payload.limit ?? limit);
-        totalPages = Number(
-          payload.pagination?.totalPages ??
-          payload.totalPages ??
-          (Math.ceil(total / limit) || 1)
-        );
-      }
-
-      return {
-        users: list.map(normalizeUser),
-        total,
-        page,
-        limit,
-        totalPages,
-        pagination: { total, page, limit, totalPages },
-      };
+      const res = await resetPasswordApi(payload);
+      return res?.data !== undefined ? res.data : res;
     } catch (err) {
-      if (err?.isCanceled || err?.name === "CanceledError") {
-        return rejectWithValue({ isCanceled: true });
-      }
-      return rejectWithValue(err.message || "Failed to fetch users");
+      return rejectWithValue(err.message || "Failed to reset password");
     }
   }
 );
 
-export const fetchUserById = createAsyncThunk(
-  "users/fetchUserById",
-  async (id, { rejectWithValue }) => {
-    try {
-      const res = await getUserByIdApi(id);
-      return normalizeUser(res?.data !== undefined ? res.data : res);
-    } catch (err) {
-      return rejectWithValue(err.message || "Failed to fetch user");
-    }
-  }
-);
-
-export const updateUser = createAsyncThunk(
-  "users/updateUser",
-  async ({ id, data }, { rejectWithValue }) => {
-    try {
-      const res = await updateUserApi(id, data);
-      return normalizeUser(res?.data !== undefined ? res.data : res);
-    } catch (err) {
-      return rejectWithValue(err.message || "Failed to update user");
-    }
-  }
-);
-
-export const deleteUser = createAsyncThunk(
-  "users/deleteUser",
-  async (id, { rejectWithValue }) => {
-    try {
-      await deleteUserApi(id);
-      return id;
-    } catch (err) {
-      return rejectWithValue(err.message || "Failed to delete user");
-    }
-  }
-);
-
-const initialState = {
-  users: [],
-  currentUser: null,
-  total: 0,
-  page: 1,
-  limit: 20,
-  totalPages: 1,
-  pagination: null,
-  loading: false,
-  error: null,
-};
-
-export const userSlice = createSlice({
+const entity = createEntitySlice({
   name: "users",
-  initialState,
-  reducers: {
-    clearUserError: (state) => {
-      state.error = null;
-    },
-    setCurrentUserItem: (state, action) => {
-      state.currentUser = action.payload;
-    },
+  itemKey: "users",
+  singular: "user",
+  plural: "users",
+  api: {
+    getAll: getUsersApi,
+    getById: getUserByIdApi,
+    update: updateUserApi,
+    delete: deleteUserApi,
+    bulkDelete: bulkDeleteUsersApi,
   },
-  extraReducers: (builder) => {
-    builder
-      // Fetch Users
-      .addCase(fetchUsers.pending, (state, action) => {
-        state.loading = true;
-        state.error = null;
-        state.currentRequestId = action.meta.requestId;
-      })
-      .addCase(fetchUsers.fulfilled, (state, action) => {
-        if (state.currentRequestId === action.meta.requestId) {
-          state.loading = false;
-          state.users = action.payload.users;
-          state.total = action.payload.total;
-          state.page = action.payload.page;
-          state.limit = action.payload.limit;
-          state.totalPages = action.payload.totalPages;
-          state.pagination = action.payload.pagination;
-        }
-      })
-      .addCase(fetchUsers.rejected, (state, action) => {
-        if (state.currentRequestId === action.meta.requestId) {
-          state.loading = false;
-          if (!action.payload?.isCanceled) {
-            state.error = action.payload;
-          }
-        }
-      })
-
-      // Update User
-      .addCase(updateUser.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(updateUser.fulfilled, (state, action) => {
-        state.loading = false;
-        const updated = action.payload;
-        const idx = state.users.findIndex(
-          (u) => u.id === updated.id || u._id === updated._id
-        );
-        if (idx !== -1) state.users[idx] = updated;
-      })
-      .addCase(updateUser.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
-      })
-
-      // Delete User
-      .addCase(deleteUser.fulfilled, (state, action) => {
-        const id = action.payload;
-        const idx = state.users.findIndex((u) => u.id === id || u._id === id);
-        if (idx !== -1) {
-          if (state.users[idx].isDeleted) {
-            state.users.splice(idx, 1);
-          } else {
-            state.users[idx].isDeleted = true;
-          }
-        }
-      });
+  customHookMethods: {
+    resetPassword: (dispatch) => (data) => dispatch(resetPasswordThunk(data)),
   },
+  normalizer: normalizeUser,
 });
 
-export const { clearUserError, setCurrentUserItem } = userSlice.actions;
+export const {
+  fetchUsers,
+  fetchUserById,
+  updateUser,
+  deleteUser,
+  bulkDeleteUsers,
+} = entity.thunks;
 
-// Selectors
-export const selectUsers = (state) => state.users?.users || [];
-export const selectUsersLoading = (state) => Boolean(state.users?.loading);
-export const selectUsersTotal = (state) => state.users?.total || 0;
-export const selectUsersPagination = (state) => state.users?.pagination || null;
+export const resetPassword = resetPasswordThunk;
 
-// Unified useUsers Hook
-export const useUsers = () => {
-  const dispatch = useDispatch();
-  const users = useSelector(selectUsers);
-  const loading = useSelector(selectUsersLoading);
-  const error = useSelector((state) => state.users?.error);
-  const total = useSelector(selectUsersTotal);
-  const pagination = useSelector(selectUsersPagination);
+export const {
+  clearUserError,
+  setCurrentUser: setCurrentUserItem,
+  setUsersDirectly,
+} = entity.actions;
 
-  return {
-    users,
-    total,
-    loading,
-    error,
-    pagination,
-    getUsers: React.useCallback((params) => dispatch(fetchUsers(params)), [dispatch]),
-    getUserById: React.useCallback((id) => dispatch(fetchUserById(id)), [dispatch]),
-    editUser: React.useCallback((id, data) => dispatch(updateUser({ id, data })), [dispatch]),
-    removeUser: React.useCallback((id) => dispatch(deleteUser(id)), [dispatch]),
-    dispatch,
-  };
-};
+export const {
+  selectUsers,
+  selectUsersLoading,
+  selectUsersError,
+  selectUsersTotal,
+  selectUsersPage,
+  selectUsersLimit,
+  selectUsersTotalPages,
+  selectUsersPagination,
+  selectCurrentUser: selectCurrentUserItem,
+} = entity.selectors;
 
-export default userSlice.reducer;
-
+export const userSlice = entity.slice;
+export const useUsers = entity.useHook;
+export default entity.reducer;

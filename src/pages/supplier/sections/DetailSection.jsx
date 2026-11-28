@@ -10,12 +10,12 @@ import Modal from '../../../components/common/Modal';
 import Pagination from '../../../components/common/Pagination';
 import CardLayout from '../../../components/layout/sections/CardLayout';
 import {
-  productsData,
   supplierData,
   getStickyTop,
   navigateToProduct,
   navigateToCategory
 } from '../../../utils';
+import { useProducts, normalizeProduct } from '../../../feature/productSlice';
 
 const SupplierSidebarContent = React.memo(({ supplierInfo, labels, statsConfig, trustPoints, contactItemsConfig, onConnectClick }) => {
     const contactItems = React.useMemo(() => {
@@ -102,6 +102,11 @@ const SupplierSidebarContent = React.memo(({ supplierInfo, labels, statsConfig, 
 SupplierSidebarContent.displayName = 'SupplierSidebarContent';
 
 const DetailSection = ({ supplierName }) => {
+    const { products: hookProducts, getProducts } = useProducts();
+
+    React.useEffect(() => {
+        getProducts({ limit: 'all', isDeleted: false });
+    }, [getProducts]);
     const { brandName } = useParams();
     const navigate = useNavigate();
     const [activeTab, setActiveTab] = React.useState('catalog');
@@ -156,12 +161,12 @@ const DetailSection = ({ supplierName }) => {
     ], [supplierInfo.gstin]);
 
     const validProducts = React.useMemo(() => {
-        const real = (productsData || []).filter((p) => !p.isBanner);
+        const real = (hookProducts || []).filter((p) => p && !p.isBanner && !p.isDeleted).map(normalizeProduct);
         if (!brandName) return real;
         const key = brandKey.toLowerCase();
         const filtered = real.filter((p) => (p.vendor || '').toLowerCase().includes(key) || (p.brand || '').toLowerCase().includes(key));
         return filtered.length > 0 ? filtered : real;
-    }, [brandKey, brandName]);
+    }, [brandKey, brandName, hookProducts]);
 
     const displayedProducts = React.useMemo(() => {
         if (!searchQuery.trim()) return validProducts;
